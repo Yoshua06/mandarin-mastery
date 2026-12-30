@@ -30,6 +30,8 @@ export function renderMarkdown(md = '', { interactiveChecks = false } = {}) {
   const html = [];
   let inList = false;
   let inCode = false;
+  let inTable = false;
+  let tableRows = [];
   let codeLines = [];
   let checkIdx = 0;
 
@@ -40,11 +42,36 @@ export function renderMarkdown(md = '', { interactiveChecks = false } = {}) {
     }
   };
 
+  const closeTable = () => {
+    if (!inTable) return;
+    inTable = false;
+    const rows = tableRows;
+    tableRows = [];
+    if (rows.length === 0) return;
+    const parseCells = (r) =>
+      r
+        .replace(/^\|/, '')
+        .replace(/\|$/, '')
+        .split('|')
+        .map((c) => c.trim());
+    const header = parseCells(rows[0]);
+    const bodyStart = rows.length > 1 && /^[\s|:-]+$/.test(rows[1]) ? 2 : 1;
+    const bodyRows = rows.slice(bodyStart).map(parseCells);
+    html.push(
+      `<div style="overflow-x:auto;margin:10px 0;"><table class="md-table"><thead><tr>${header
+        .map((c) => `<th>${renderInline(c)}</th>`)
+        .join('')}</tr></thead><tbody>${bodyRows
+        .map((cells) => `<tr>${cells.map((c) => `<td>${renderInline(c)}</td>`).join('')}</tr>`)
+        .join('')}</tbody></table></div>`
+    );
+  };
+
   for (const rawLine of lines) {
     const line = rawLine;
 
     if (line.trim().startsWith('```')) {
       closeList();
+      closeTable();
       if (!inCode) {
         inCode = true;
         codeLines = [];
@@ -63,7 +90,18 @@ export function renderMarkdown(md = '', { interactiveChecks = false } = {}) {
     const trimmed = line.trim();
     if (!trimmed) {
       closeList();
+      closeTable();
       continue;
+    }
+
+    // Pipe Table
+    if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+      closeList();
+      inTable = true;
+      tableRows.push(trimmed);
+      continue;
+    } else if (inTable) {
+      closeTable();
     }
 
     // Headings
@@ -131,6 +169,7 @@ export function renderMarkdown(md = '', { interactiveChecks = false } = {}) {
   }
 
   closeList();
+  closeTable();
   if (inCode) {
     html.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
   }

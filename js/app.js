@@ -1,32 +1,50 @@
 import {
   CURRICULUM_VERSION,
   INITIAL_LESSONS,
-  createInitialState,
+  INITIAL_MATERIALS,
+  INITIAL_VOCAB,
+  PHASES,
   TONE_PAIR_MATRIX,
   WEEKLY_SCHEDULES,
+  createInitialState,
 } from './seed-data.js';
+import {
+  PINYIN_GROUPS,
+  EAR_TRAINER_MODES,
+  CHARACTER_RADICALS,
+  CHARACTER_ANATOMY,
+  GRADED_STORIES,
+  GRAMMAR_LIBRARY,
+  TYPING_DRILLS,
+} from './learning-content.js';
 import {
   loadAppState,
   saveAppState,
   saveFileRecord,
   getFileRecord,
   deleteFileRecord,
-  listAllFileRecords,
   clearAllStorage,
   formatBytes,
 } from './db.js';
 import {
-  loadSyncConfig,
-  saveSyncConfig,
-  isSyncConfigured,
-  testGitHubConnection,
-  pushStateToGitHub,
-  pullStateFromGitHub,
-} from './github-sync.js';
+  SUPABASE_URL,
+  getSessionUser,
+  signUpEmail,
+  signInEmail,
+  signOutCloud,
+  onAuthChange,
+  pullWorkspaceFromSupabase,
+  pushWorkspaceToSupabase,
+  uploadFileToSupabaseStorage,
+  downloadFileFromSupabaseStorage,
+  deleteFileFromSupabaseStorage,
+  subscribeRealtimeWorkspace,
+  unsubscribeRealtime,
+} from './supabase-sync.js';
 import { speakMandarin, isSpeechSupported } from './speech.js';
 import { escapeHtml, renderMarkdown, toggleMarkdownCheckbox } from './markdown.js';
 
-// App runtime state
+// ---------- Runtime State ----------
 let state = null;
 let currentView = 'dashboard';
 let selectedPhaseFilter = 'phase-0';
@@ -34,30 +52,61 @@ let lessonSearch = '';
 let lessonStatusFilter = 'all';
 let lessonTagFilter = 'all';
 
+// Stories & Grammar view state
+let storiesSubtab = 'stories'; // 'stories' | 'grammar'
+let selectedStoryId = GRADED_STORIES[0].id;
+let storyShowPinyin = true;
+let storyShowEnglish = true;
+let storyQuizAnswers = {};
+let grammarSearch = '';
+let grammarPhaseFilter = 'all';
+
+// Practice Studio view state
+let practiceSubtab = 'pinyin'; // 'pinyin' | 'ear' | 'characters' | 'vocab' | 'flashcards' | 'typing'
+let pinyinSlowMode = false;
+let toneSlowMode = false;
+
+// Ear Trainer state
+let earMode = 'single_tones'; // 'single_tones' | 'tone_pairs' | 'pinyin_traps'
+let earCurrentItem = null;
+let earAnswered = null;
+let earStats = { correct: 0, total: 0, streak: 0 };
+
+// Character Explorer state
+let charViewMode = 'anatomy'; // 'anatomy' | 'radicals'
+let charSearch = '';
+
+// Vocab & Flashcard state
+let vocabSearch = '';
+let vocabCategoryFilter = 'all';
+let vocabShowPinyin = true;
+let fcDeckFilter = 'all';
+let fcIndex = 0;
+let fcFlipped = false;
+let fcShowFrontPinyin = false;
+
+// Typing & Voice Shadowing state
+let typingIndex = 0;
+let typingResult = null;
+let shadowSentenceIdx = 0;
+let mediaRecorder = null;
+let recordingChunks = [];
+let isRecordingVoice = false;
+let lastRecordingUrl = null;
+
+// Vault state
 let vaultSearch = '';
 let vaultPhaseFilter = 'all';
 let vaultTypeFilter = 'all';
 let vaultTagFilter = 'all';
 let vaultFavoritesOnly = false;
 
-let vocabSubtab = 'bank'; // 'bank' | 'flashcards' | 'tones'
-let vocabSearch = '';
-let vocabCategoryFilter = 'all';
-let vocabShowPinyin = true;
-let toneSlowMode = false;
-
-// Flashcard session state
-let fcDeckFilter = 'all';
-let fcIndex = 0;
-let fcFlipped = false;
-let fcShowFrontPinyin = false;
-
-// Schedule view selected stage
+// Schedule state
 let scheduleStageId = 'stage-a';
 
-// Study timer state
+// Study Timer state
 let timerState = {
-  segmentIndex: -1, // -1 = full 30m session, 0..2 = active phase split
+  segmentIndex: -1,
   totalSeconds: 30 * 60,
   remainingSeconds: 30 * 60,
   running: false,
@@ -65,13 +114,23 @@ let timerState = {
   elapsedSecondsThisRun: 0,
 };
 
-// Active drawer/modal tracking
+// Cloud & Modal state
+let cloudUser = null;
+let cloudSyncStatus = 'local'; // 'local' | 'synced' | 'syncing' | 'error'
+let cloudSyncTimer = null;
 let activeDrawerLessonId = null;
 let activePreviewObjectUrl = null;
-let autoSyncTimer = null;
-let isSyncing = false;
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const SHADOW_PROMPTS = [
+  { zh: '你好！请问，这里有咖啡吗？', py: 'Ní hǎo! Qǐngwèn, zhèlǐ yǒu kāfēi ma?', en: 'Hello! Excuse me, do you have coffee here?' },
+  { zh: '我要一杯冰美式，少冰不加糖。', py: 'Wǒ yào yì bēi bīng měishì, shǎobīng bù jiātáng.', en: 'I’d like an iced Americano, less ice, no sugar.' },
+  { zh: '不好意思，能说慢一点吗？', py: 'Bù hǎoyìsi, néng shuō màn yìdiǎn ma?', en: 'Sorry, could you speak a little slower?' },
+  { zh: '师傅，麻烦去这个地址。', py: 'Shīfu, máfan qù zhège dìzhǐ.', en: 'Driver, please go to this address.' },
+  { zh: '收到！后端接口已经测试完成了。', py: 'Shōudào! Hòuduān jiēkǒu yǐjīng cèshì wánchéng le.', en: 'Got it! Backend APIs have finished testing.' },
+  { zh: '方便的话，我们下午三点对齐一下进度。', py: 'Fāngbiàn de huà, wǒmen xiàwǔ sān diǎn duìqí yíxià jìndù.', en: 'If convenient, let’s align on progress at 3 PM.' },
+  { zh: '唯有持续积累，方能行稳致远。', py: 'Wéiyǒu chíxù jīlěi, fāngnéng xíngwěnzhìyuǎn.', en: 'Only through sustained accumulation can one progress steadily and go far.' },
+];
 
 // ---------- Utilities ----------
 
@@ -81,17 +140,12 @@ function uid(prefix = 'id') {
 
 function todayIso() {
   const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function formatClock(seconds) {
   const s = Math.max(0, Math.floor(seconds));
-  const mm = String(Math.floor(s / 60)).padStart(2, '0');
-  const ss = String(s % 60).padStart(2, '0');
-  return `${mm}:${ss}`;
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
 function playGentleChime() {
@@ -113,7 +167,7 @@ function playGentleChime() {
       osc.stop(ctx.currentTime + i * 0.16 + 0.6);
     });
   } catch {
-    // ignore audio block
+    // ignore
   }
 }
 
@@ -130,21 +184,83 @@ function showToast(message, type = 'default') {
   }, 3200);
 }
 
-async function persist({ triggerAutoSync = true } = {}) {
+async function persist({ syncCloud = true } = {}) {
   await saveAppState(state);
   updateSidebarCounters();
-  if (triggerAutoSync) {
-    scheduleAutoSync();
+  if (syncCloud && cloudUser) {
+    scheduleCloudPush();
   }
 }
 
-function scheduleAutoSync() {
-  const cfg = loadSyncConfig();
-  if (!cfg.autoSync || !isSyncConfigured(cfg)) return;
-  if (autoSyncTimer) clearTimeout(autoSyncTimer);
-  autoSyncTimer = setTimeout(() => {
-    runGitHubPush({ silent: true });
-  }, 4500);
+function scheduleCloudPush() {
+  if (!cloudUser) return;
+  if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+  cloudSyncStatus = 'syncing';
+  updateCloudIndicators();
+  cloudSyncTimer = setTimeout(async () => {
+    try {
+      await pushWorkspaceToSupabase(cloudUser.id, state);
+      cloudSyncStatus = 'synced';
+    } catch (err) {
+      cloudSyncStatus = 'error';
+      console.error('Supabase sync error:', err);
+      showToast(`Cloud sync failed: ${err.message}`, 'error');
+    } finally {
+      updateCloudIndicators();
+    }
+  }, 900);
+}
+
+async function connectCloudSession(user, { showWelcome = false } = {}) {
+  cloudUser = user;
+  if (!user) {
+    cloudSyncStatus = 'local';
+    await unsubscribeRealtime();
+    updateCloudIndicators();
+    return;
+  }
+
+  cloudSyncStatus = 'syncing';
+  updateCloudIndicators();
+
+  try {
+    const remote = await pullWorkspaceFromSupabase(user.id);
+    if (remote && remote.lessons && remote.lessons.length > 0) {
+      state = remote;
+      migrateStateIfNeeded(state);
+      await saveAppState(state);
+      applyTheme(state.profile?.theme || 'light');
+      updateSidebarCounters();
+      renderCurrentView();
+      if (showWelcome) showToast('Signed in! Loaded your synced Mandarin workspace.', 'success');
+    } else {
+      await pushWorkspaceToSupabase(user.id, state);
+      if (showWelcome) showToast('Signed in! Uploaded your workspace to Supabase Realtime.', 'success');
+    }
+
+    cloudSyncStatus = 'synced';
+    updateCloudIndicators();
+
+    await subscribeRealtimeWorkspace(user.id, async () => {
+      try {
+        const fresh = await pullWorkspaceFromSupabase(user.id);
+        if (fresh && fresh.lessons) {
+          state = fresh;
+          migrateStateIfNeeded(state);
+          await saveAppState(state);
+          updateSidebarCounters();
+          renderCurrentView();
+          if (activeDrawerLessonId) openLessonDrawer(activeDrawerLessonId);
+        }
+      } catch (err) {
+        console.warn('Realtime refresh skipped:', err);
+      }
+    });
+  } catch (err) {
+    cloudSyncStatus = 'error';
+    updateCloudIndicators();
+    showToast(`Supabase sync error: ${err.message}`, 'error');
+  }
 }
 
 function getActivePhase() {
@@ -165,25 +281,15 @@ function stageIdForPhase(phaseId) {
 function calculateStreak(logs) {
   const dates = new Set(logs.filter((l) => (l.minutes || 0) > 0).map((l) => l.date));
   if (dates.size === 0) return 0;
-
   let streak = 0;
   const cursor = new Date();
-  const todayStr = todayIso();
-  if (!dates.has(todayStr)) {
-    cursor.setDate(cursor.getDate() - 1);
-  }
-
+  if (!dates.has(todayIso())) cursor.setDate(cursor.getDate() - 1);
   while (true) {
-    const y = cursor.getFullYear();
-    const m = String(cursor.getMonth() + 1).padStart(2, '0');
-    const d = String(cursor.getDate()).padStart(2, '0');
-    const key = `${y}-${m}-${d}`;
+    const key = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}-${String(cursor.getDate()).padStart(2, '0')}`;
     if (dates.has(key)) {
       streak++;
       cursor.setDate(cursor.getDate() - 1);
-    } else {
-      break;
-    }
+    } else break;
   }
   return streak;
 }
@@ -205,7 +311,7 @@ function tagBadgeClass(tag) {
   return 'badge-jade';
 }
 
-// ---------- Theme & Sidebar Chrome ----------
+// ---------- Theme & Chrome ----------
 
 function applyTheme(theme) {
   const mode = theme === 'dark' ? 'dark' : 'light';
@@ -217,44 +323,39 @@ function applyTheme(theme) {
 function updateSidebarCounters() {
   const done = state.lessons.filter((l) => l.status === 'completed').length;
   const total = state.lessons.length;
-  const lEl = document.getElementById('nav-lessons-count');
-  const vEl = document.getElementById('nav-vault-count');
-  const wEl = document.getElementById('nav-vocab-count');
-  const metaEl = document.getElementById('brand-meta');
-
-  if (lEl) lEl.textContent = `${done}/${total}`;
-  if (vEl) vEl.textContent = String(state.materials.length);
-  if (wEl) wEl.textContent = String(state.vocab.length);
-  if (metaEl) metaEl.textContent = `${state.profile.script} · ${state.profile.dailyGoalMin}m/day`;
+  const setTxt = (id, txt) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = txt;
+  };
+  setTxt('nav-lessons-count', `${done}/${total}`);
+  setTxt('nav-stories-count', String(GRADED_STORIES.length));
+  setTxt('nav-vault-count', String(state.materials.length));
+  setTxt('nav-vocab-count', String(state.vocab.length));
+  setTxt('brand-meta', `${state.profile.script} · ${state.profile.dailyGoalMin}m/day`);
 }
 
-function updateSyncIndicators() {
-  const cfg = loadSyncConfig();
-  const configured = isSyncConfigured(cfg);
+function updateCloudIndicators() {
   const dots = [document.getElementById('sidebar-sync-dot'), document.getElementById('mobile-sync-dot')];
   dots.forEach((dot) => {
     if (!dot) return;
     dot.className = 'sync-dot';
-    if (isSyncing) dot.classList.add('syncing');
-    else if (configured) dot.classList.add('connected');
+    if (cloudSyncStatus === 'syncing') dot.classList.add('syncing');
+    else if (cloudUser && cloudSyncStatus === 'synced') dot.classList.add('connected');
   });
 
   const titleEl = document.getElementById('sidebar-sync-title');
   const subEl = document.getElementById('sidebar-sync-sub');
-  if (titleEl && subEl) {
-    if (isSyncing) {
-      titleEl.textContent = 'Syncing GitHub...';
-      subEl.textContent = `${cfg.owner}/${cfg.repo}`;
-    } else if (configured) {
-      titleEl.textContent = 'GitHub Connected';
-      const last = cfg.lastSyncAt
-        ? `Last ${cfg.lastSyncDirection || 'sync'}: ${new Date(cfg.lastSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-        : `${cfg.owner}/${cfg.repo}`;
-      subEl.textContent = last;
-    } else {
-      titleEl.textContent = 'GitHub Sync';
-      subEl.textContent = 'Local IndexedDB · Connect repo';
-    }
+  if (!titleEl || !subEl) return;
+
+  if (cloudSyncStatus === 'syncing') {
+    titleEl.textContent = 'Supabase Syncing...';
+    subEl.textContent = cloudUser?.email || 'Updating cloud DB';
+  } else if (cloudUser) {
+    titleEl.textContent = 'Supabase Realtime ✓';
+    subEl.textContent = cloudUser.email;
+  } else {
+    titleEl.textContent = 'Supabase Cloud';
+    subEl.textContent = 'Local mode · Sign in to sync';
   }
 }
 
@@ -264,10 +365,7 @@ function resetTimerToSegment(segIdx) {
   stopTimerInterval();
   const phase = getActivePhase();
   timerState.segmentIndex = segIdx;
-  const mins =
-    segIdx === -1
-      ? state.profile.dailyGoalMin || 30
-      : (phase.timerSplits[segIdx]?.minutes || 10);
+  const mins = segIdx === -1 ? state.profile.dailyGoalMin || 30 : phase.timerSplits[segIdx]?.minutes || 10;
   timerState.totalSeconds = mins * 60;
   timerState.remainingSeconds = mins * 60;
   timerState.elapsedSecondsThisRun = 0;
@@ -286,9 +384,7 @@ function toggleTimer() {
   if (timerState.running) {
     stopTimerInterval();
   } else {
-    if (timerState.remainingSeconds <= 0) {
-      timerState.remainingSeconds = timerState.totalSeconds;
-    }
+    if (timerState.remainingSeconds <= 0) timerState.remainingSeconds = timerState.totalSeconds;
     timerState.running = true;
     timerState.intervalId = setInterval(() => {
       timerState.remainingSeconds -= 1;
@@ -307,19 +403,19 @@ function toggleTimer() {
 
 function updateTimerDom() {
   const clockEl = document.getElementById('timer-clock');
-  const toggleEl = document.getElementById('timer-toggle-btn');
-  const barEl = document.getElementById('timer-progress-bar');
-  const labelEl = document.getElementById('timer-phase-label');
   if (!clockEl) return;
-
   clockEl.textContent = formatClock(timerState.remainingSeconds);
-  if (toggleEl) toggleEl.textContent = timerState.running ? 'Pause' : (timerState.elapsedSecondsThisRun > 0 ? 'Resume' : 'Start Timer');
+
+  const toggleEl = document.getElementById('timer-toggle-btn');
+  if (toggleEl) {
+    toggleEl.textContent = timerState.running ? 'Pause' : timerState.elapsedSecondsThisRun > 0 ? 'Resume' : 'Start Timer';
+  }
+  const barEl = document.getElementById('timer-progress-bar');
   if (barEl) {
-    const pct = timerState.totalSeconds > 0
-      ? ((timerState.totalSeconds - timerState.remainingSeconds) / timerState.totalSeconds) * 100
-      : 0;
+    const pct = timerState.totalSeconds > 0 ? ((timerState.totalSeconds - timerState.remainingSeconds) / timerState.totalSeconds) * 100 : 0;
     barEl.style.width = `${Math.min(100, Math.max(0, pct))}%`;
   }
+  const labelEl = document.getElementById('timer-phase-label');
   if (labelEl) {
     const phase = getActivePhase();
     labelEl.textContent =
@@ -327,14 +423,12 @@ function updateTimerDom() {
         ? `Full ${state.profile.dailyGoalMin}-minute daily session (${phase.code})`
         : `Segment ${timerState.segmentIndex + 1}: ${phase.timerSplits[timerState.segmentIndex]?.label || ''}`;
   }
-
   document.querySelectorAll('.segment-pill').forEach((btn) => {
-    const idx = Number(btn.dataset.seg);
-    btn.classList.toggle('active', idx === timerState.segmentIndex);
+    btn.classList.toggle('active', Number(btn.dataset.seg) === timerState.segmentIndex);
   });
 }
 
-// ---------- Navigation & Main Render ----------
+// ---------- Navigation ----------
 
 function navigate(view) {
   currentView = view;
@@ -355,8 +449,9 @@ function renderCurrentView() {
   if (!main) return;
   if (currentView === 'dashboard') renderDashboard(main);
   else if (currentView === 'lessons') renderLessonsView(main);
+  else if (currentView === 'stories') renderStoriesAndGrammarView(main);
+  else if (currentView === 'vocab') renderPracticeStudioView(main);
   else if (currentView === 'vault') renderVaultView(main);
-  else if (currentView === 'vocab') renderVocabView(main);
   else if (currentView === 'schedule') renderScheduleView(main);
 }
 
@@ -372,19 +467,16 @@ function renderDashboard(root) {
   const completedLessons = state.lessons.filter((l) => l.status === 'completed').length;
   const masteredVocab = state.vocab.filter((v) => v.mastery >= 2).length;
 
-  // Next recommended lesson
   const nextLesson =
     state.lessons.find((l) => l.phaseId === activePhase.id && l.status === 'in_progress') ||
     state.lessons.find((l) => l.phaseId === activePhase.id && l.status === 'not_started') ||
     state.lessons.find((l) => l.status !== 'completed') ||
     state.lessons[0];
 
-  // Today's weekday plan from weekly schedule
   const stage = WEEKLY_SCHEDULES[stageIdForPhase(activePhase.id)] || WEEKLY_SCHEDULES['stage-a'];
   const weekdayName = DAY_NAMES[new Date().getDay()];
   const todayPlan = stage.days.find((d) => d.day === weekdayName) || stage.days[0];
 
-  // Build 12-week (84-day) heatmap
   const heatmapCols = [];
   const end = new Date();
   const start = new Date();
@@ -400,25 +492,26 @@ function renderDashboard(root) {
       if (mins >= goalMins) lvl = 'lvl-3';
       else if (mins >= Math.round(goalMins * 0.5)) lvl = 'lvl-2';
       else if (mins > 0) lvl = 'lvl-1';
-      const isToday = iso === todayStr ? 'today' : '';
-      cells.push(`<div class="heatmap-cell ${lvl} ${isToday}" title="${iso}: ${mins} min"></div>`);
+      cells.push(`<div class="heatmap-cell ${lvl} ${iso === todayStr ? 'today' : ''}" title="${iso}: ${mins} min"></div>`);
     }
     heatmapCols.push(`<div class="heatmap-col">${cells.join('')}</div>`);
   }
 
-  const recentLogs = [...state.studyLogs].sort((a, b) => (b.createdAt || b.date).localeCompare(a.createdAt || a.date)).slice(0, 6);
+  const recentLogs = [...state.studyLogs]
+    .sort((a, b) => (b.createdAt || b.date).localeCompare(a.createdAt || a.date))
+    .slice(0, 6);
 
   root.innerHTML = `
     <div class="page-header">
       <div>
         <h1 class="page-title">Today's Mandarin Studio</h1>
         <p class="page-subtitle">
-          Active Focus: <strong>${escapeHtml(activePhase.code)} — ${escapeHtml(activePhase.title)}</strong> (${escapeHtml(activePhase.hsk)} · ${escapeHtml(activePhase.cefr)})
+          100% Self-Contained Platform · Active Focus: <strong>${escapeHtml(activePhase.code)} — ${escapeHtml(activePhase.title)}</strong> (${escapeHtml(activePhase.hsk)})
         </p>
       </div>
       <div class="header-actions">
         <button class="btn btn-primary" id="dash-log-btn">+ Log Study Session</button>
-        <button class="btn" id="dash-sync-btn">GitHub Sync</button>
+        <button class="btn" id="dash-cloud-btn">${cloudUser ? 'Supabase Realtime ✓' : 'Sign In · Cloud Sync'}</button>
       </div>
     </div>
 
@@ -441,7 +534,7 @@ function renderDashboard(root) {
       <div class="stat-card">
         <div class="stat-label">Vocabulary Bank</div>
         <div class="stat-value">${state.vocab.length} <span style="font-size:15px;font-weight:600;color:var(--ink-muted)">words</span></div>
-        <div class="stat-sub">${masteredVocab} mastered · Target ${activePhase.targetWords}</div>
+        <div class="stat-sub">${masteredVocab} mastered · ${GRADED_STORIES.length} built-in stories</div>
       </div>
     </section>
 
@@ -451,17 +544,12 @@ function renderDashboard(root) {
           <h2 class="card-title">30-Minute Focus Timer</h2>
           <p class="card-desc">Run the full daily session or step through ${escapeHtml(activePhase.code)}'s recommended split.</p>
         </div>
-
         <div class="timer-segment-pills">
           <button class="segment-pill ${timerState.segmentIndex === -1 ? 'active' : ''}" data-seg="-1">Full ${goalMins}m</button>
           ${activePhase.timerSplits
-            .map(
-              (seg, i) =>
-                `<button class="segment-pill ${timerState.segmentIndex === i ? 'active' : ''}" data-seg="${i}">${seg.minutes}m · ${escapeHtml(seg.label)}</button>`
-            )
+            .map((seg, i) => `<button class="segment-pill ${timerState.segmentIndex === i ? 'active' : ''}" data-seg="${i}">${seg.minutes}m · ${escapeHtml(seg.label)}</button>`)
             .join('')}
         </div>
-
         <div class="timer-display-wrap">
           <div>
             <div class="timer-clock" id="timer-clock">${formatClock(timerState.remainingSeconds)}</div>
@@ -473,7 +561,6 @@ function renderDashboard(root) {
             <button class="btn btn-jade" id="timer-log-now-btn">Log Minutes</button>
           </div>
         </div>
-
         <div class="progress-track">
           <div class="progress-fill" id="timer-progress-bar" style="width:0%"></div>
         </div>
@@ -482,34 +569,37 @@ function renderDashboard(root) {
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
           <div>
-            <h2 class="card-title">${escapeHtml(weekdayName)}'s 30-Min Plan</h2>
+            <h2 class="card-title">${escapeHtml(weekdayName)}'s Built-In 30-Min Plan</h2>
             <p class="card-desc">${escapeHtml(stage.label)}</p>
           </div>
           <button class="btn btn-sm btn-ghost" id="dash-view-schedule-btn">Full Week →</button>
         </div>
-
         <ul class="plan-block-list">
           ${todayPlan.blocks
             .map(
               (blk, idx) => `
-              <li class="plan-block-item">
-                <span class="plan-step-num">${idx + 1}</span>
-                <span>${escapeHtml(blk)}</span>
-              </li>`
+            <li class="plan-block-item">
+              <span class="plan-step-num">${idx + 1}</span>
+              <span>${escapeHtml(blk)}</span>
+            </li>`
             )
             .join('')}
         </ul>
-
+        <div style="margin-top:14px;display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-xs" id="dash-quick-pinyin">🔊 Pinyin Chart</button>
+          <button class="btn btn-xs" id="dash-quick-ear">🎯 Ear Trainer</button>
+          <button class="btn btn-xs" id="dash-quick-stories">📖 Graded Stories</button>
+          <button class="btn btn-xs" id="dash-quick-typing">⌨️ Typing &amp; Voice</button>
+        </div>
         ${
           nextLesson
-            ? `
-          <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-            <div style="min-width:0;flex:1;">
-              <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:var(--accent);letter-spacing:0.04em;">Next Up Lesson</div>
-              <div style="font-weight:650;font-size:14px;margin-top:2px;">${escapeHtml(nextLesson.title)}</div>
-            </div>
-            <button class="btn btn-sm btn-primary" id="dash-open-next-lesson" data-lesson-id="${nextLesson.id}">Open Lesson →</button>
-          </div>`
+            ? `<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                <div style="min-width:0;flex:1;">
+                  <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:var(--accent);letter-spacing:0.04em;">Next Up Lesson</div>
+                  <div style="font-weight:650;font-size:14px;margin-top:2px;">${escapeHtml(nextLesson.title)}</div>
+                </div>
+                <button class="btn btn-sm btn-primary" id="dash-open-next-lesson" data-lesson-id="${nextLesson.id}">Open Lesson →</button>
+              </div>`
             : ''
         }
       </div>
@@ -520,7 +610,7 @@ function renderDashboard(root) {
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <div>
             <h2 class="card-title">12-Week Consistency Heatmap</h2>
-            <p class="card-desc">Every 30-minute session compounds into fluency.</p>
+            <p class="card-desc">Synced across devices when signed into Supabase Cloud.</p>
           </div>
           <span class="badge badge-jade">${todayMins >= goalMins ? 'Goal Hit Today ✓' : `${Math.max(0, goalMins - todayMins)}m left today`}</span>
         </div>
@@ -535,11 +625,10 @@ function renderDashboard(root) {
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <div>
             <h2 class="card-title">Recent Study Logs</h2>
-            <p class="card-desc">Track active sessions &amp; passive commute audio.</p>
+            <p class="card-desc">Log every completed 30-minute session.</p>
           </div>
           <button class="btn btn-sm" id="dash-quick-30-btn">+ Quick 30m</button>
         </div>
-
         ${
           recentLogs.length === 0
             ? `<div class="empty-state" style="margin-top:12px;padding:24px;">No sessions logged yet. Start the timer above or click <strong>+ Quick 30m</strong> after Day 1!</div>`
@@ -548,16 +637,16 @@ function renderDashboard(root) {
                   .map((log) => {
                     const ph = getPhaseById(log.phaseId);
                     return `
-                      <div class="log-row">
-                        <div style="min-width:0;">
-                          <div style="font-weight:600;">${escapeHtml(log.note || 'Mandarin study session')}</div>
-                          <div style="font-size:12px;color:var(--ink-muted);">${escapeHtml(log.date)} · ${escapeHtml(ph?.code || 'General')}</div>
-                        </div>
-                        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-                          <span class="badge badge-jade">${log.minutes}m</span>
-                          <button class="icon-btn delete-log-btn" data-log-id="${log.id}" title="Delete log">✕</button>
-                        </div>
-                      </div>`;
+                    <div class="log-row">
+                      <div style="min-width:0;">
+                        <div style="font-weight:600;">${escapeHtml(log.note || 'Mandarin study session')}</div>
+                        <div style="font-size:12px;color:var(--ink-muted);">${escapeHtml(log.date)} · ${escapeHtml(ph?.code || 'General')}</div>
+                      </div>
+                      <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                        <span class="badge badge-jade">${log.minutes}m</span>
+                        <button class="icon-btn delete-log-btn" data-log-id="${log.id}" title="Delete log">✕</button>
+                      </div>
+                    </div>`;
                   })
                   .join('')}
               </div>`
@@ -569,22 +658,22 @@ function renderDashboard(root) {
   updateTimerDom();
 
   document.getElementById('dash-log-btn')?.addEventListener('click', () => openLogSessionModal());
-  document.getElementById('dash-sync-btn')?.addEventListener('click', () => openGitHubSyncModal());
+  document.getElementById('dash-cloud-btn')?.addEventListener('click', () => openCloudModal());
   document.getElementById('dash-view-schedule-btn')?.addEventListener('click', () => navigate('schedule'));
-  document.getElementById('dash-open-next-lesson')?.addEventListener('click', (e) => {
-    openLessonDrawer(e.currentTarget.dataset.lessonId);
-  });
+  document.getElementById('dash-quick-pinyin')?.addEventListener('click', () => { practiceSubtab = 'pinyin'; navigate('vocab'); });
+  document.getElementById('dash-quick-ear')?.addEventListener('click', () => { practiceSubtab = 'ear'; navigate('vocab'); });
+  document.getElementById('dash-quick-stories')?.addEventListener('click', () => { storiesSubtab = 'stories'; navigate('stories'); });
+  document.getElementById('dash-quick-typing')?.addEventListener('click', () => { practiceSubtab = 'typing'; navigate('vocab'); });
+  document.getElementById('dash-open-next-lesson')?.addEventListener('click', (e) => openLessonDrawer(e.currentTarget.dataset.lessonId));
 
   document.querySelectorAll('.segment-pill').forEach((btn) => {
     btn.addEventListener('click', () => resetTimerToSegment(Number(btn.dataset.seg)));
   });
-
   document.getElementById('timer-toggle-btn')?.addEventListener('click', toggleTimer);
   document.getElementById('timer-reset-btn')?.addEventListener('click', () => resetTimerToSegment(timerState.segmentIndex));
   document.getElementById('timer-log-now-btn')?.addEventListener('click', () => {
     const elapsedMins = Math.max(1, Math.round(timerState.elapsedSecondsThisRun / 60));
-    const suggested = timerState.elapsedSecondsThisRun >= 60 ? elapsedMins : Math.round(timerState.totalSeconds / 60);
-    openLogSessionModal(suggested);
+    openLogSessionModal(timerState.elapsedSecondsThisRun >= 60 ? elapsedMins : Math.round(timerState.totalSeconds / 60));
   });
 
   document.getElementById('dash-quick-30-btn')?.addEventListener('click', async () => {
@@ -597,7 +686,7 @@ function renderDashboard(root) {
       createdAt: new Date().toISOString(),
     });
     await persist();
-    showToast(`Logged ${state.profile.dailyGoalMin || 30} minutes for today!`, 'success');
+    showToast(`Logged ${state.profile.dailyGoalMin || 30} minutes!`, 'success');
     renderDashboard(root);
   });
 
@@ -631,15 +720,14 @@ function renderLessonsView(root) {
     .sort((a, b) => {
       const pa = getPhaseById(a.phaseId)?.index ?? 99;
       const pb = getPhaseById(b.phaseId)?.index ?? 99;
-      if (pa !== pb) return pa - pb;
-      return (a.order || 0) - (b.order || 0);
+      return pa !== pb ? pa - pb : (a.order || 0) - (b.order || 0);
     });
 
   root.innerHTML = `
     <div class="page-header">
       <div>
         <h1 class="page-title">Lessons &amp; Zero-to-Expert Roadmap</h1>
-        <p class="page-subtitle">Aligned with HSK 3.0 (Levels 1–9) · Click any lesson to study the guide, take notes, and attach materials.</p>
+        <p class="page-subtitle">HSK 3.0 (Levels 1–9) · Every lesson launches directly into HanziPath’s built-in Pinyin, Ear Trainer, Stories, Grammar, and Vocab studios.</p>
       </div>
       <div class="header-actions">
         <button class="btn btn-primary" id="add-lesson-btn">+ Add Custom Lesson</button>
@@ -666,43 +754,42 @@ function renderLessonsView(root) {
 
     ${
       phaseObj
-        ? `
-      <section class="phase-banner">
-        <div>
-          <div class="phase-banner-hanzi">${escapeHtml(phaseObj.code)} · ${escapeHtml(phaseObj.hanzi)}</div>
-          <h2>${escapeHtml(phaseObj.title)}</h2>
-          <p class="card-desc" style="font-size:13.5px;">${escapeHtml(phaseObj.description)}</p>
-          <div class="phase-specs">
-            <span class="badge badge-vermilion">${escapeHtml(phaseObj.hsk)} · ${escapeHtml(phaseObj.cefr)}</span>
-            <span class="badge badge-jade">${phaseObj.targetWords.toLocaleString()} words · ${phaseObj.targetChars.toLocaleString()} chars</span>
-            <span class="badge">${escapeHtml(phaseObj.timeline30m)} at 30m/day</span>
-            ${
-              state.profile.activePhaseId !== phaseObj.id
-                ? `<button class="btn btn-xs btn-primary" id="set-active-phase-btn">Set as Active Phase</button>`
-                : `<span class="badge badge-gold">Active Phase</span>`
-            }
-          </div>
-        </div>
-        <div class="checklist-box">
-          <div style="font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-secondary);">
-            ${escapeHtml(phaseObj.code)} Exit Milestones (${phaseObj.exitChecklist.filter((c) => c.done).length}/${phaseObj.exitChecklist.length})
-          </div>
-          ${phaseObj.exitChecklist
-            .map(
-              (c) => `
-            <label class="checklist-item ${c.done ? 'done' : ''}">
-              <input type="checkbox" class="phase-check-input" data-phase-id="${phaseObj.id}" data-check-id="${c.id}" ${c.done ? 'checked' : ''} />
-              <span>${escapeHtml(c.text)}</span>
-            </label>`
-            )
-            .join('')}
-        </div>
-      </section>`
+        ? `<section class="phase-banner">
+            <div>
+              <div class="phase-banner-hanzi">${escapeHtml(phaseObj.code)} · ${escapeHtml(phaseObj.hanzi)}</div>
+              <h2>${escapeHtml(phaseObj.title)}</h2>
+              <p class="card-desc" style="font-size:13.5px;">${escapeHtml(phaseObj.description)}</p>
+              <div class="phase-specs">
+                <span class="badge badge-vermilion">${escapeHtml(phaseObj.hsk)} · ${escapeHtml(phaseObj.cefr)}</span>
+                <span class="badge badge-jade">${phaseObj.targetWords.toLocaleString()} words · ${phaseObj.targetChars.toLocaleString()} chars</span>
+                <span class="badge">${escapeHtml(phaseObj.timeline30m)} at 30m/day</span>
+                ${
+                  state.profile.activePhaseId !== phaseObj.id
+                    ? `<button class="btn btn-xs btn-primary" id="set-active-phase-btn">Set as Active Phase</button>`
+                    : `<span class="badge badge-gold">Active Phase</span>`
+                }
+              </div>
+            </div>
+            <div class="checklist-box">
+              <div style="font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-secondary);">
+                ${escapeHtml(phaseObj.code)} Exit Milestones (${phaseObj.exitChecklist.filter((c) => c.done).length}/${phaseObj.exitChecklist.length})
+              </div>
+              ${phaseObj.exitChecklist
+                .map(
+                  (c) => `
+                <label class="checklist-item ${c.done ? 'done' : ''}">
+                  <input type="checkbox" class="phase-check-input" data-phase-id="${phaseObj.id}" data-check-id="${c.id}" ${c.done ? 'checked' : ''} />
+                  <span>${escapeHtml(c.text)}</span>
+                </label>`
+                )
+                .join('')}
+            </div>
+          </section>`
         : ''
     }
 
     <div class="filter-bar">
-      <input type="search" class="input search-input" id="lesson-search" placeholder="Search lessons or your notes..." value="${escapeHtml(lessonSearch)}" />
+      <input type="search" class="input search-input" id="lesson-search" placeholder="Search lessons or notes..." value="${escapeHtml(lessonSearch)}" />
       <select class="select" id="lesson-status-filter">
         <option value="all" ${lessonStatusFilter === 'all' ? 'selected' : ''}>All Statuses</option>
         <option value="not_started" ${lessonStatusFilter === 'not_started' ? 'selected' : ''}>Not Started</option>
@@ -710,7 +797,7 @@ function renderLessonsView(root) {
         <option value="completed" ${lessonStatusFilter === 'completed' ? 'selected' : ''}>Completed</option>
       </select>
       <select class="select" id="lesson-tag-filter">
-        <option value="all" ${lessonTagFilter === 'all' ? 'selected' : ''}>All Focus Areas</option>
+        <option value="all" ${lessonTagFilter === 'all' ? 'selected' : ''}>All Focuses</option>
         <option value="Phonetics" ${lessonTagFilter === 'Phonetics' ? 'selected' : ''}>Phonetics</option>
         <option value="Everyday" ${lessonTagFilter === 'Everyday' ? 'selected' : ''}>Everyday</option>
         <option value="Travel" ${lessonTagFilter === 'Travel' ? 'selected' : ''}>Travel</option>
@@ -721,7 +808,7 @@ function renderLessonsView(root) {
 
     ${
       filteredLessons.length === 0
-        ? `<div class="empty-state">No lessons match your current filter. Click <strong>+ Add Custom Lesson</strong> to create one.</div>`
+        ? `<div class="empty-state">No lessons match your filter.</div>`
         : `<div class="lesson-list">
             ${filteredLessons
               .map((l) => {
@@ -744,8 +831,8 @@ function renderLessonsView(root) {
                       <div class="lesson-meta-row">
                         <span class="badge">${l.durationMin || 30}m</span>
                         ${(l.tags || []).map((t) => `<span class="badge ${tagBadgeClass(t)}">${escapeHtml(t)}</span>`).join('')}
+                        ${l.storyId ? `<span class="badge badge-jade">Built-In Story</span>` : ''}
                         ${l.userNotes?.trim() ? `<span class="badge">Has Notes</span>` : ''}
-                        ${(l.materialIds || []).length ? `<span class="badge">${l.materialIds.length} materials</span>` : ''}
                       </div>
                     </div>
                     <div class="lesson-actions">
@@ -788,18 +875,9 @@ function renderLessonsView(root) {
     });
   });
 
-  document.getElementById('lesson-search')?.addEventListener('input', (e) => {
-    lessonSearch = e.target.value;
-    renderLessonsView(root);
-  });
-  document.getElementById('lesson-status-filter')?.addEventListener('change', (e) => {
-    lessonStatusFilter = e.target.value;
-    renderLessonsView(root);
-  });
-  document.getElementById('lesson-tag-filter')?.addEventListener('change', (e) => {
-    lessonTagFilter = e.target.value;
-    renderLessonsView(root);
-  });
+  document.getElementById('lesson-search')?.addEventListener('input', (e) => { lessonSearch = e.target.value; renderLessonsView(root); });
+  document.getElementById('lesson-status-filter')?.addEventListener('change', (e) => { lessonStatusFilter = e.target.value; renderLessonsView(root); });
+  document.getElementById('lesson-tag-filter')?.addEventListener('change', (e) => { lessonTagFilter = e.target.value; renderLessonsView(root); });
   document.getElementById('add-lesson-btn')?.addEventListener('click', () => openLessonFormModal());
 
   root.querySelectorAll('.lesson-card').forEach((card) => {
@@ -823,7 +901,7 @@ function renderLessonsView(root) {
   });
 }
 
-// ---------- Lesson Workspace Slide-Over Drawer ----------
+// ---------- Lesson Workspace Drawer (100% Built-In Materials & Practice) ----------
 
 function openLessonDrawer(lessonId) {
   const lesson = state.lessons.find((l) => l.id === lessonId);
@@ -833,14 +911,14 @@ function openLessonDrawer(lessonId) {
   const overlay = document.getElementById('drawer-overlay');
   const panel = document.getElementById('drawer-panel');
   const ph = getPhaseById(lesson.phaseId);
-  const linkedMaterials = (lesson.materialIds || [])
-    .map((id) => state.materials.find((m) => m.id === id))
-    .filter(Boolean);
+  const linkedMaterials = (lesson.materialIds || []).map((id) => state.materials.find((m) => m.id === id)).filter(Boolean);
   const availableToLink = state.materials.filter((m) => !(lesson.materialIds || []).includes(m.id));
+  const linkedStory = lesson.storyId ? GRADED_STORIES.find((s) => s.id === lesson.storyId) : null;
 
-  const lessonVocab = (lesson.vocabIds && lesson.vocabIds.length)
-    ? lesson.vocabIds.map((vid) => state.vocab.find((v) => v.id === vid)).filter(Boolean)
-    : state.vocab.filter((v) => v.phaseId === lesson.phaseId).slice(0, 8);
+  const lessonVocab =
+    lesson.vocabIds && lesson.vocabIds.length
+      ? lesson.vocabIds.map((vid) => state.vocab.find((v) => v.id === vid)).filter(Boolean)
+      : state.vocab.filter((v) => v.phaseId === lesson.phaseId).slice(0, 8);
 
   panel.innerHTML = `
     <div class="drawer-header">
@@ -873,21 +951,25 @@ function openLessonDrawer(lessonId) {
         </div>
       </div>
 
-      <!-- Materials & Quick Practice Tools prominently right at the top -->
+      <!-- Built-In Materials & Direct Interactive Studio Launchers (Zero External Sites!) -->
       <div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
-          <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--accent);">Learning Materials &amp; Tools (${linkedMaterials.length})</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            ${lesson.phaseId === 'phase-0' ? `<button class="btn btn-xs btn-primary" id="drawer-jump-tones-btn">🔊 Open Tone &amp; Pinyin Lab</button>` : ''}
-            <button class="btn btn-xs" id="drawer-jump-flashcards-btn">Practice Flashcards →</button>
-            <button class="btn btn-xs" id="drawer-jump-vault-btn">Full Vault →</button>
-          </div>
+        <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--accent);margin-bottom:8px;">
+          Built-In Study Resources &amp; Interactive Tools
+        </div>
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+          ${linkedStory ? `<button class="btn btn-sm btn-primary" id="drawer-open-story-btn">📖 Open Story: ${escapeHtml(linkedStory.title)}</button>` : ''}
+          <button class="btn btn-sm ${lesson.labTab === 'pinyin' ? 'btn-primary' : ''}" id="drawer-open-pinyin-btn">🔊 Pinyin Chart</button>
+          <button class="btn btn-sm ${lesson.labTab === 'ear' ? 'btn-primary' : ''}" id="drawer-open-ear-btn">🎯 Ear &amp; Tone Trainer</button>
+          <button class="btn btn-sm ${lesson.labTab === 'characters' ? 'btn-primary' : ''}" id="drawer-open-chars-btn">字 Character Explorer</button>
+          <button class="btn btn-sm" id="drawer-open-grammar-btn">📘 Grammar Handbook</button>
+          <button class="btn btn-sm ${lesson.labTab === 'typing' ? 'btn-primary' : ''}" id="drawer-open-typing-btn">⌨️ Typing &amp; Voice</button>
+          <button class="btn btn-sm ${lesson.labTab === 'flashcards' ? 'btn-primary' : ''}" id="drawer-open-fc-btn">🗂️ Flashcards</button>
         </div>
 
         ${
-          linkedMaterials.length === 0
-            ? `<div style="font-size:13px;color:var(--ink-muted);padding:12px;background:var(--bg-subtle);border-radius:var(--radius-sm);">No materials linked yet. Attach links, PDFs, audio, or notes from your Materials Vault below.</div>`
-            : `<div class="drawer-materials-grid">
+          linkedMaterials.length > 0
+            ? `<div class="drawer-materials-grid">
                 ${linkedMaterials
                   .map(
                     (m) => `
@@ -897,24 +979,21 @@ function openLessonDrawer(lessonId) {
                       <div style="font-size:11.5px;color:var(--ink-muted);">${escapeHtml(m.type)}</div>
                     </div>
                     <div style="display:flex;gap:4px;flex-shrink:0;align-items:center;">
-                      ${
-                        m.url
-                          ? `<a class="btn btn-xs btn-primary" href="${escapeHtml(m.url)}" target="_blank" rel="noopener noreferrer">Open ↗</a>`
-                          : `<button class="btn btn-xs btn-primary drawer-preview-mat-btn" data-mat-id="${m.id}">Read</button>`
-                      }
+                      <button class="btn btn-xs btn-primary drawer-preview-mat-btn" data-mat-id="${m.id}">Read</button>
                       <button class="icon-btn drawer-unlink-mat-btn" data-mat-id="${m.id}" title="Unlink" style="padding:3px 5px;">✕</button>
                     </div>
                   </div>`
                   )
                   .join('')}
               </div>`
+            : ''
         }
 
         ${
           availableToLink.length > 0
             ? `<div style="display:flex;gap:6px;margin-top:8px;align-items:center;">
                 <select class="select" id="drawer-link-material-select" style="padding:5px 9px;flex:1;font-size:12.5px;">
-                  <option value="">+ Attach another material from Vault (PDFs, audio, links, notes)...</option>
+                  <option value="">+ Attach handbook, note, or uploaded file from Vault...</option>
                   ${availableToLink.map((m) => `<option value="${m.id}">${escapeHtml(m.title)} (${escapeHtml(m.type)})</option>`).join('')}
                 </select>
                 <button class="btn btn-xs" id="drawer-link-material-btn">Attach</button>
@@ -926,8 +1005,8 @@ function openLessonDrawer(lessonId) {
       ${
         lesson.guide
           ? `<div>
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-muted);">Lesson Guide (Click Checkboxes to Track)</div>
+              <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-muted);margin-bottom:6px;">
+                Lesson Guide (Click Checkboxes to Track)
               </div>
               <div class="md-prose card" id="drawer-lesson-guide" style="padding:16px 18px;">${renderMarkdown(lesson.guide, { interactiveChecks: true })}</div>
             </div>`
@@ -937,7 +1016,9 @@ function openLessonDrawer(lessonId) {
       ${
         lesson.showToneQuickBar
           ? `<div>
-              <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-muted);margin-bottom:8px;">Built-In Audio Practice: The 4 Tones + Neutral Tone (Click to Hear)</div>
+              <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-muted);margin-bottom:8px;">
+                Built-In Audio Practice: The 4 Tones + Neutral Tone (Click to Hear)
+              </div>
               <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:7px;">
                 ${[
                   { t: '1st (55)', zh: '妈', py: 'mā', desc: 'High flat' },
@@ -965,7 +1046,9 @@ function openLessonDrawer(lessonId) {
         lessonVocab.length > 0
           ? `<div>
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-muted);">Lesson Vocabulary Audio Cards (${lessonVocab.length} words)</div>
+                <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-muted);">
+                  Lesson Vocabulary Audio Cards (${lessonVocab.length} words)
+                </div>
                 <span style="font-size:11.5px;color:var(--ink-muted);">🔊 Normal · 🐢 Slow</span>
               </div>
               <div class="drawer-vocab-grid">
@@ -976,8 +1059,8 @@ function openLessonDrawer(lessonId) {
                     <div class="drawer-vocab-head">
                       <span class="drawer-vocab-zh">${escapeHtml(v.hanzi)}</span>
                       <div class="speak-group">
-                        <button class="btn btn-xs speak-btn" data-text="${escapeHtml(v.hanzi)}" data-slow="0" title="Listen normal" style="padding:2px 6px;">🔊</button>
-                        <button class="btn btn-xs speak-btn" data-text="${escapeHtml(v.hanzi)}" data-slow="1" title="Listen slow" style="padding:2px 6px;">🐢</button>
+                        <button class="btn btn-xs speak-btn" data-text="${escapeHtml(v.hanzi)}" data-slow="0" style="padding:2px 6px;">🔊</button>
+                        <button class="btn btn-xs speak-btn" data-text="${escapeHtml(v.hanzi)}" data-slow="1" style="padding:2px 6px;">🐢</button>
                       </div>
                     </div>
                     <div class="drawer-vocab-py">${escapeHtml(v.pinyin)}</div>
@@ -993,9 +1076,9 @@ function openLessonDrawer(lessonId) {
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
           <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-muted);">Your Lesson Notes (Markdown)</div>
-          <span style="font-size:11.5px;color:var(--ink-muted);" id="notes-save-indicator">Auto-saved locally</span>
+          <span style="font-size:11.5px;color:var(--ink-muted);" id="notes-save-indicator">${cloudUser ? 'Auto-saved to Supabase ✓' : 'Auto-saved locally'}</span>
         </div>
-        <textarea class="textarea" id="drawer-notes-input" rows="5" placeholder="Practice typing nihao, qingwen, xiexie, or jot down tutor feedback & tricky tones...">${escapeHtml(lesson.userNotes || '')}</textarea>
+        <textarea class="textarea" id="drawer-notes-input" rows="5" placeholder="Practice typing nihao, qingwen, xiexie, or write your own Chinese sentences...">${escapeHtml(lesson.userNotes || '')}</textarea>
       </div>
     </div>
   `;
@@ -1005,40 +1088,34 @@ function openLessonDrawer(lessonId) {
 
   document.getElementById('close-drawer-btn')?.addEventListener('click', closeLessonDrawer);
 
-  document.getElementById('drawer-jump-tones-btn')?.addEventListener('click', () => {
-    vocabSubtab = 'tones';
+  document.getElementById('drawer-open-story-btn')?.addEventListener('click', () => {
+    selectedStoryId = linkedStory.id;
+    storiesSubtab = 'stories';
     closeLessonDrawer();
-    navigate('vocab');
+    navigate('stories');
   });
-  document.getElementById('drawer-jump-flashcards-btn')?.addEventListener('click', () => {
-    vocabSubtab = 'flashcards';
-    closeLessonDrawer();
-    navigate('vocab');
-  });
-  document.getElementById('drawer-jump-vault-btn')?.addEventListener('click', () => {
-    vaultPhaseFilter = lesson.phaseId;
-    closeLessonDrawer();
-    navigate('vault');
-  });
+  document.getElementById('drawer-open-pinyin-btn')?.addEventListener('click', () => { practiceSubtab = 'pinyin'; closeLessonDrawer(); navigate('vocab'); });
+  document.getElementById('drawer-open-ear-btn')?.addEventListener('click', () => { practiceSubtab = 'ear'; closeLessonDrawer(); navigate('vocab'); });
+  document.getElementById('drawer-open-chars-btn')?.addEventListener('click', () => { practiceSubtab = 'characters'; closeLessonDrawer(); navigate('vocab'); });
+  document.getElementById('drawer-open-grammar-btn')?.addEventListener('click', () => { storiesSubtab = 'grammar'; grammarPhaseFilter = lesson.phaseId; closeLessonDrawer(); navigate('stories'); });
+  document.getElementById('drawer-open-typing-btn')?.addEventListener('click', () => { practiceSubtab = 'typing'; closeLessonDrawer(); navigate('vocab'); });
+  document.getElementById('drawer-open-fc-btn')?.addEventListener('click', () => { practiceSubtab = 'flashcards'; closeLessonDrawer(); navigate('vocab'); });
 
-  // Interactive checklist checkboxes inside Lesson Guide
   panel.querySelectorAll('#drawer-lesson-guide .md-check-input').forEach((cb) => {
     cb.addEventListener('change', async () => {
-      const idx = Number(cb.dataset.checkIndex);
-      lesson.guide = toggleMarkdownCheckbox(lesson.guide || '', idx);
+      lesson.guide = toggleMarkdownCheckbox(lesson.guide || '', Number(cb.dataset.checkIndex));
       await persist();
       openLessonDrawer(lesson.id);
     });
   });
 
-  // Speak buttons inside drawer (5 tones bar + lesson vocab cards)
   bindSpeakButtons(panel);
 
   document.getElementById('drawer-status-select')?.addEventListener('change', async (e) => {
     lesson.status = e.target.value;
     lesson.completedAt = lesson.status === 'completed' ? new Date().toISOString() : null;
     await persist();
-    showToast(`Lesson status updated to ${lesson.status.replace('_', ' ')}.`);
+    showToast(`Lesson marked ${lesson.status.replace('_', ' ')}.`);
     renderCurrentView();
   });
 
@@ -1064,14 +1141,11 @@ function openLessonDrawer(lessonId) {
     if (notesTimer) clearTimeout(notesTimer);
     notesTimer = setTimeout(async () => {
       await persist();
-      if (ind) ind.textContent = 'Saved ✓';
+      if (ind) ind.textContent = cloudUser ? 'Synced to Supabase ✓' : 'Saved ✓';
     }, 450);
   });
 
-  document.getElementById('drawer-edit-lesson-btn')?.addEventListener('click', () => {
-    openLessonFormModal(lesson);
-  });
-
+  document.getElementById('drawer-edit-lesson-btn')?.addEventListener('click', () => openLessonFormModal(lesson));
   document.getElementById('drawer-delete-lesson-btn')?.addEventListener('click', async () => {
     if (!confirm(`Delete lesson "${lesson.title}"?`)) return;
     state.lessons = state.lessons.filter((l) => l.id !== lesson.id);
@@ -1082,8 +1156,7 @@ function openLessonDrawer(lessonId) {
   });
 
   document.getElementById('drawer-link-material-btn')?.addEventListener('click', async () => {
-    const sel = document.getElementById('drawer-link-material-select');
-    const matId = sel?.value;
+    const matId = document.getElementById('drawer-link-material-select')?.value;
     if (!matId) return;
     lesson.materialIds = [...(lesson.materialIds || []), matId];
     await persist();
@@ -1111,279 +1184,580 @@ function closeLessonDrawer() {
   renderCurrentView();
 }
 
-// ---------- View 3: Materials Vault ----------
+// ---------- View 3: Stories & Grammar (100% Built-In) ----------
 
-function renderVaultView(root) {
-  const filtered = state.materials
-    .filter((m) => (vaultPhaseFilter === 'all' ? true : m.phaseId === vaultPhaseFilter))
-    .filter((m) => (vaultTypeFilter === 'all' ? true : m.type === vaultTypeFilter))
-    .filter((m) => (vaultTagFilter === 'all' ? true : (m.tags || []).includes(vaultTagFilter)))
-    .filter((m) => (vaultFavoritesOnly ? Boolean(m.favorite) : true))
-    .filter((m) => {
-      if (!vaultSearch.trim()) return true;
-      const q = vaultSearch.toLowerCase();
-      return (
-        m.title.toLowerCase().includes(q) ||
-        (m.notes || '').toLowerCase().includes(q) ||
-        (m.content || '').toLowerCase().includes(q) ||
-        (m.fileName || '').toLowerCase().includes(q)
-      );
-    })
-    .sort((a, b) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)));
-
+function renderStoriesAndGrammarView(root) {
   root.innerHTML = `
     <div class="page-header">
       <div>
-        <h1 class="page-title">Learning Materials Vault</h1>
-        <p class="page-subtitle">Store PDFs, audio clips, Anki CSVs, cheat sheets, Markdown notes, and curated links — persisted in IndexedDB &amp; syncable to GitHub.</p>
-      </div>
-      <div class="header-actions">
-        <button class="btn btn-primary" id="vault-upload-btn">+ Upload File</button>
-        <button class="btn" id="vault-add-note-btn">+ New Note</button>
-        <button class="btn" id="vault-add-link-btn">+ Add Link</button>
-      </div>
-    </div>
-
-    <div class="dropzone" id="vault-dropzone">
-      <input type="file" id="vault-file-input" class="hidden" multiple />
-      <div class="dropzone-title">Drop files here to store in your Materials Vault (or click to browse)</div>
-      <div class="dropzone-sub">Supports PDFs, MP3/M4A audio, images, Markdown/TXT notes, spreadsheets &amp; Anki CSVs · Stored locally + syncable to GitHub (≤ 12 MB/file)</div>
-    </div>
-
-    <div class="filter-bar">
-      <input type="search" class="input search-input" id="vault-search" placeholder="Search materials, files, or notes..." value="${escapeHtml(vaultSearch)}" />
-      <select class="select" id="vault-phase-filter">
-        <option value="all" ${vaultPhaseFilter === 'all' ? 'selected' : ''}>All Phases</option>
-        ${state.phases.map((p) => `<option value="${p.id}" ${vaultPhaseFilter === p.id ? 'selected' : ''}>${escapeHtml(p.code)} (${escapeHtml(p.hsk)})</option>`).join('')}
-      </select>
-      <select class="select" id="vault-type-filter">
-        <option value="all" ${vaultTypeFilter === 'all' ? 'selected' : ''}>All Types</option>
-        <option value="Uploaded File" ${vaultTypeFilter === 'Uploaded File' ? 'selected' : ''}>Uploaded File</option>
-        <option value="Note / Markdown" ${vaultTypeFilter === 'Note / Markdown' ? 'selected' : ''}>Note / Markdown</option>
-        <option value="Link / Web" ${vaultTypeFilter === 'Link / Web' ? 'selected' : ''}>Link / Web</option>
-        <option value="App / Tool" ${vaultTypeFilter === 'App / Tool' ? 'selected' : ''}>App / Tool</option>
-        <option value="Book / Reader" ${vaultTypeFilter === 'Book / Reader' ? 'selected' : ''}>Book / Reader</option>
-        <option value="Podcast / Audio" ${vaultTypeFilter === 'Podcast / Audio' ? 'selected' : ''}>Podcast / Audio</option>
-        <option value="Video" ${vaultTypeFilter === 'Video' ? 'selected' : ''}>Video</option>
-      </select>
-      <select class="select" id="vault-tag-filter">
-        <option value="all" ${vaultTagFilter === 'all' ? 'selected' : ''}>All Focuses</option>
-        <option value="Phonetics" ${vaultTagFilter === 'Phonetics' ? 'selected' : ''}>Phonetics</option>
-        <option value="Everyday" ${vaultTagFilter === 'Everyday' ? 'selected' : ''}>Everyday</option>
-        <option value="Travel" ${vaultTagFilter === 'Travel' ? 'selected' : ''}>Travel</option>
-        <option value="Work" ${vaultTagFilter === 'Work' ? 'selected' : ''}>Work</option>
-        <option value="Business/Tech" ${vaultTagFilter === 'Business/Tech' ? 'selected' : ''}>Business/Tech</option>
-      </select>
-      <button class="btn btn-sm ${vaultFavoritesOnly ? 'btn-primary' : ''}" id="vault-fav-btn">★ Favorites</button>
-    </div>
-
-    ${
-      filtered.length === 0
-        ? `<div class="empty-state">No materials found. Upload a file, add a web resource, or create a Markdown study note!</div>`
-        : `<div class="vault-grid">
-            ${filtered
-              .map((m) => {
-                const ph = getPhaseById(m.phaseId);
-                const isFile = m.type === 'Uploaded File';
-                const isNote = m.type === 'Note / Markdown';
-                return `
-                  <article class="material-card">
-                    <div>
-                      <div class="material-head">
-                        <h3 class="material-title">${escapeHtml(m.title)}</h3>
-                        <button class="star-btn ${m.favorite ? 'active' : ''}" data-mat-id="${m.id}" title="Toggle favorite">${m.favorite ? '★' : '☆'}</button>
-                      </div>
-                      <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;">
-                        <span class="badge badge-vermilion">${escapeHtml(m.type)}</span>
-                        ${ph ? `<span class="badge">${escapeHtml(ph.code)}</span>` : ''}
-                        ${isFile && m.fileSize ? `<span class="badge">${formatBytes(m.fileSize)}</span>` : ''}
-                        ${(m.tags || []).slice(0, 2).map((t) => `<span class="badge ${tagBadgeClass(t)}">${escapeHtml(t)}</span>`).join('')}
-                      </div>
-                      <p class="material-notes">${escapeHtml(m.notes || (isFile ? m.fileName : '') || 'Click to open or edit.')}</p>
-                    </div>
-                    <div class="material-foot">
-                      <div style="display:flex;gap:6px;">
-                        ${
-                          isFile || isNote
-                            ? `<button class="btn btn-xs btn-primary preview-mat-btn" data-mat-id="${m.id}">${isNote ? 'Read / Edit' : 'Preview'}</button>`
-                            : m.url
-                            ? `<a class="btn btn-xs btn-primary" href="${escapeHtml(m.url)}" target="_blank" rel="noopener noreferrer">Open ↗</a>`
-                            : ''
-                        }
-                        <button class="btn btn-xs edit-mat-btn" data-mat-id="${m.id}">Edit</button>
-                      </div>
-                      <button class="icon-btn delete-mat-btn" data-mat-id="${m.id}" title="Delete material">✕</button>
-                    </div>
-                  </article>`;
-              })
-              .join('')}
-          </div>`
-    }
-  `;
-
-  const fileInput = document.getElementById('vault-file-input');
-  const dropzone = document.getElementById('vault-dropzone');
-
-  document.getElementById('vault-upload-btn')?.addEventListener('click', () => fileInput?.click());
-  dropzone?.addEventListener('click', () => fileInput?.click());
-
-  dropzone?.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    dropzone.classList.add('drag-over');
-  });
-  dropzone?.addEventListener('dragleave', () => dropzone.classList.remove('drag-over'));
-  dropzone?.addEventListener('drop', async (e) => {
-    e.preventDefault();
-    dropzone.classList.remove('drag-over');
-    if (e.dataTransfer?.files?.length) {
-      await handleVaultFileUpload(e.dataTransfer.files);
-      renderVaultView(root);
-    }
-  });
-
-  fileInput?.addEventListener('change', async (e) => {
-    if (e.target.files?.length) {
-      await handleVaultFileUpload(e.target.files);
-      fileInput.value = '';
-      renderVaultView(root);
-    }
-  });
-
-  document.getElementById('vault-add-note-btn')?.addEventListener('click', () => openMaterialFormModal(null, 'Note / Markdown'));
-  document.getElementById('vault-add-link-btn')?.addEventListener('click', () => openMaterialFormModal(null, 'Link / Web'));
-
-  document.getElementById('vault-search')?.addEventListener('input', (e) => {
-    vaultSearch = e.target.value;
-    renderVaultView(root);
-  });
-  document.getElementById('vault-phase-filter')?.addEventListener('change', (e) => {
-    vaultPhaseFilter = e.target.value;
-    renderVaultView(root);
-  });
-  document.getElementById('vault-type-filter')?.addEventListener('change', (e) => {
-    vaultTypeFilter = e.target.value;
-    renderVaultView(root);
-  });
-  document.getElementById('vault-tag-filter')?.addEventListener('change', (e) => {
-    vaultTagFilter = e.target.value;
-    renderVaultView(root);
-  });
-  document.getElementById('vault-fav-btn')?.addEventListener('click', () => {
-    vaultFavoritesOnly = !vaultFavoritesOnly;
-    renderVaultView(root);
-  });
-
-  root.querySelectorAll('.star-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const m = state.materials.find((item) => item.id === btn.dataset.matId);
-      if (!m) return;
-      m.favorite = !m.favorite;
-      await persist();
-      renderVaultView(root);
-    });
-  });
-
-  root.querySelectorAll('.preview-mat-btn').forEach((btn) => {
-    btn.addEventListener('click', () => openMaterialPreviewModal(btn.dataset.matId));
-  });
-
-  root.querySelectorAll('.edit-mat-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const m = state.materials.find((item) => item.id === btn.dataset.matId);
-      if (m) openMaterialFormModal(m);
-    });
-  });
-
-  root.querySelectorAll('.delete-mat-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const m = state.materials.find((item) => item.id === btn.dataset.matId);
-      if (!m || !confirm(`Delete "${m.title}" from your Vault?`)) return;
-      if (m.fileId) {
-        await deleteFileRecord(m.fileId);
-      }
-      state.materials = state.materials.filter((item) => item.id !== m.id);
-      state.lessons.forEach((l) => {
-        if (l.materialIds) l.materialIds = l.materialIds.filter((id) => id !== m.id);
-      });
-      await persist();
-      showToast('Material removed.');
-      renderVaultView(root);
-    });
-  });
-}
-
-async function handleVaultFileUpload(fileList) {
-  let count = 0;
-  for (const file of Array.from(fileList)) {
-    const fileId = uid('file');
-    await saveFileRecord({
-      id: fileId,
-      name: file.name,
-      mimeType: file.type || 'application/octet-stream',
-      size: file.size,
-      blob: file,
-    });
-
-    state.materials.unshift({
-      id: uid('mat'),
-      title: file.name.replace(/\.[^.]+$/, ''),
-      phaseId: state.profile.activePhaseId,
-      type: 'Uploaded File',
-      tags: ['Everyday'],
-      url: '',
-      favorite: false,
-      notes: `Uploaded file: ${file.name} (${formatBytes(file.size)})`,
-      content: '',
-      fileId,
-      fileName: file.name,
-      fileSize: file.size,
-      fileMime: file.type || 'application/octet-stream',
-      createdAt: new Date().toISOString(),
-    });
-    count++;
-  }
-  await persist();
-  showToast(`Saved ${count} file${count > 1 ? 's' : ''} to your Materials Vault!`, 'success');
-}
-
-// ---------- View 4: Vocab & Tone Lab ----------
-
-function renderVocabView(root) {
-  root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1 class="page-title">Vocab &amp; Tone Lab</h1>
-        <p class="page-subtitle">Practice Simplified recognition, hear Mandarin pronunciation (normal &amp; slow), drill flashcards, and master all 20 tone pairs.</p>
-      </div>
-      <div class="header-actions">
-        <button class="btn btn-primary" id="add-vocab-btn">+ Add Word</button>
-        <button class="btn" id="export-anki-btn">Export Anki CSV</button>
+        <h1 class="page-title">Built-In Graded Stories &amp; Grammar</h1>
+        <p class="page-subtitle">Original Simplified Mandarin readers, travel dialogues, workplace chats, AI essays, and A1–C2 grammar — all with native audio.</p>
       </div>
     </div>
 
     <div class="subtabs">
-      <button class="subtab ${vocabSubtab === 'bank' ? 'active' : ''}" data-subtab="bank">Vocab Bank (${state.vocab.length})</button>
-      <button class="subtab ${vocabSubtab === 'flashcards' ? 'active' : ''}" data-subtab="flashcards">Flashcards Practice</button>
-      <button class="subtab ${vocabSubtab === 'tones' ? 'active' : ''}" data-subtab="tones">Tone &amp; Pinyin Lab</button>
+      <button class="subtab ${storiesSubtab === 'stories' ? 'active' : ''}" data-subtab="stories">Graded Stories &amp; Dialogues (${GRADED_STORIES.length})</button>
+      <button class="subtab ${storiesSubtab === 'grammar' ? 'active' : ''}" data-subtab="grammar">Grammar Handbook (${GRAMMAR_LIBRARY.length} Units)</button>
     </div>
 
-    <div id="vocab-subview"></div>
+    <div id="stories-subview"></div>
   `;
 
   root.querySelectorAll('.subtab').forEach((btn) => {
     btn.addEventListener('click', () => {
-      vocabSubtab = btn.dataset.subtab;
-      renderVocabView(root);
+      storiesSubtab = btn.dataset.subtab;
+      renderStoriesAndGrammarView(root);
+    });
+  });
+
+  const sub = document.getElementById('stories-subview');
+  if (storiesSubtab === 'stories') renderStoriesReader(sub);
+  else renderGrammarHandbook(sub);
+}
+
+function renderStoriesReader(container) {
+  const story = GRADED_STORIES.find((s) => s.id === selectedStoryId) || GRADED_STORIES[0];
+
+  container.innerHTML = `
+    <div class="story-layout">
+      <div class="story-list">
+        ${GRADED_STORIES.map(
+          (s) => `
+          <button class="story-list-item ${s.id === story.id ? 'active' : ''}" data-story-id="${s.id}">
+            <div style="display:flex;gap:5px;align-items:center;margin-bottom:4px;">
+              <span class="badge badge-vermilion">${escapeHtml(s.level)}</span>
+              <span class="badge ${tagBadgeClass(s.tag)}">${escapeHtml(s.tag)}</span>
+            </div>
+            <div style="font-family:var(--font-hanzi);font-weight:700;font-size:15.5px;">${escapeHtml(s.title)}</div>
+            <div style="font-size:12px;color:var(--ink-secondary);margin-top:2px;">${escapeHtml(s.titleEn)}</div>
+          </button>`
+        ).join('')}
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--border);margin-bottom:16px;">
+          <div>
+            <div style="display:flex;gap:6px;margin-bottom:6px;">
+              <span class="badge badge-vermilion">${escapeHtml(story.level)}</span>
+              <span class="badge ${tagBadgeClass(story.tag)}">${escapeHtml(story.tag)}</span>
+            </div>
+            <h2 style="margin:0;font-family:var(--font-hanzi);font-size:24px;">${escapeHtml(story.title)}</h2>
+            <div style="font-size:14px;color:var(--ink-secondary);margin-top:2px;">${escapeHtml(story.titleEn)}</div>
+            <p class="card-desc" style="margin-top:6px;">${escapeHtml(story.summary)}</p>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm btn-primary" id="story-play-all-btn">🔊 Play Full Story</button>
+            <button class="btn btn-sm ${storyShowPinyin ? 'btn-jade' : ''}" id="story-toggle-py-btn">Pinyin: ${storyShowPinyin ? 'ON' : 'OFF'}</button>
+            <button class="btn btn-sm ${storyShowEnglish ? 'btn-jade' : ''}" id="story-toggle-en-btn">English: ${storyShowEnglish ? 'ON' : 'OFF'}</button>
+          </div>
+        </div>
+
+        <div>
+          ${story.lines
+            .map(
+              (line, idx) => `
+            <div class="story-line" id="story-line-${idx}">
+              <div style="min-width:0;flex:1;">
+                <div class="story-speaker">${escapeHtml(line.speaker)}</div>
+                <div class="story-zh">${escapeHtml(line.zh)}</div>
+                ${storyShowPinyin ? `<div class="story-py">${escapeHtml(line.py)}</div>` : ''}
+                ${storyShowEnglish ? `<div class="story-en">${escapeHtml(line.en)}</div>` : ''}
+              </div>
+              <div class="speak-group" style="flex-shrink:0;">
+                <button class="btn btn-xs speak-btn" data-text="${escapeHtml(line.zh)}" data-slow="0" title="Normal speed">🔊</button>
+                <button class="btn btn-xs speak-btn" data-text="${escapeHtml(line.zh)}" data-slow="1" title="Slow speed">🐢</button>
+              </div>
+            </div>`
+            )
+            .join('')}
+        </div>
+
+        <div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--border);">
+          <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:var(--ink-muted);margin-bottom:8px;">Key Story Vocabulary (Tap + to Add to Your Vocab Bank)</div>
+          <div class="drawer-vocab-grid">
+            ${story.vocab
+              .map((v, i) => {
+                const alreadySaved = state.vocab.some((existing) => existing.hanzi === v.hanzi);
+                return `
+                  <div class="drawer-vocab-item">
+                    <div class="drawer-vocab-head">
+                      <span class="drawer-vocab-zh">${escapeHtml(v.hanzi)}</span>
+                      <div class="speak-group">
+                        <button class="btn btn-xs speak-btn" data-text="${escapeHtml(v.hanzi)}" data-slow="0" style="padding:2px 6px;">🔊</button>
+                        <button class="btn btn-xs ${alreadySaved ? 'btn-jade' : 'btn-primary'} save-story-vocab-btn" data-vidx="${i}" ${alreadySaved ? 'disabled' : ''} style="padding:2px 7px;">${alreadySaved ? 'Saved ✓' : '+ Save'}</button>
+                      </div>
+                    </div>
+                    <div class="drawer-vocab-py">${escapeHtml(v.pinyin)}</div>
+                    <div class="drawer-vocab-en">${escapeHtml(v.meaning)}</div>
+                  </div>`;
+              })
+              .join('')}
+          </div>
+        </div>
+
+        <div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--border);">
+          <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:var(--ink-muted);margin-bottom:10px;">Comprehension Check</div>
+          ${story.quiz
+            .map((qItem, qIdx) => {
+              const key = `${story.id}-${qIdx}`;
+              const chosen = storyQuizAnswers[key];
+              return `
+                <div style="background:var(--bg-subtle);padding:12px 14px;border-radius:var(--radius-sm);margin-bottom:10px;">
+                  <div style="font-weight:650;font-size:13.5px;margin-bottom:8px;">${qIdx + 1}. ${escapeHtml(qItem.q)}</div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    ${qItem.options
+                      .map((opt, optIdx) => {
+                        let cls = '';
+                        if (chosen !== undefined) {
+                          if (optIdx === qItem.answer) cls = 'correct';
+                          else if (optIdx === chosen) cls = 'wrong';
+                        }
+                        return `<button class="quiz-choice-btn story-quiz-btn ${cls}" data-qidx="${qIdx}" data-opt="${optIdx}" style="padding:7px 12px;font-size:13px;">${escapeHtml(opt)}</button>`;
+                      })
+                      .join('')}
+                  </div>
+                </div>`;
+            })
+            .join('')}
+        </div>
+      </div>
+    </div>
+  `;
+
+  container.querySelectorAll('.story-list-item').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedStoryId = btn.dataset.storyId;
+      renderStoriesReader(container);
+    });
+  });
+
+  document.getElementById('story-toggle-py-btn')?.addEventListener('click', () => { storyShowPinyin = !storyShowPinyin; renderStoriesReader(container); });
+  document.getElementById('story-toggle-en-btn')?.addEventListener('click', () => { storyShowEnglish = !storyShowEnglish; renderStoriesReader(container); });
+
+  document.getElementById('story-play-all-btn')?.addEventListener('click', () => {
+    const fullText = story.lines.map((l) => l.zh).join('。 ');
+    speakMandarin(fullText, { slow: false });
+  });
+
+  container.querySelectorAll('.save-story-vocab-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const item = story.vocab[Number(btn.dataset.vidx)];
+      if (!item || state.vocab.some((v) => v.hanzi === item.hanzi)) return;
+      state.vocab.unshift({
+        id: uid('v'),
+        hanzi: item.hanzi,
+        pinyin: item.pinyin,
+        tones: item.tones || '',
+        meaning: item.meaning,
+        category: item.category || story.tag || 'Everyday',
+        phaseId: story.phaseId,
+        example: story.lines.find((l) => l.zh.includes(item.hanzi))?.zh || '',
+        exampleEn: story.lines.find((l) => l.zh.includes(item.hanzi))?.en || '',
+        mastery: 0,
+        nextReview: null,
+      });
+      await persist();
+      showToast(`Saved "${item.hanzi}" to your Vocab Bank!`, 'success');
+      renderStoriesReader(container);
+    });
+  });
+
+  container.querySelectorAll('.story-quiz-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const qIdx = Number(btn.dataset.qidx);
+      const opt = Number(btn.dataset.opt);
+      storyQuizAnswers[`${story.id}-${qIdx}`] = opt;
+      renderStoriesReader(container);
+    });
+  });
+
+  bindSpeakButtons(container);
+}
+
+function renderGrammarHandbook(container) {
+  const filtered = GRAMMAR_LIBRARY.filter((g) => {
+    if (grammarPhaseFilter !== 'all' && g.phaseId !== grammarPhaseFilter) return false;
+    if (!grammarSearch.trim()) return true;
+    const q = grammarSearch.toLowerCase();
+    return (
+      g.title.toLowerCase().includes(q) ||
+      g.formula.toLowerCase().includes(q) ||
+      g.explanation.toLowerCase().includes(q)
+    );
+  });
+
+  container.innerHTML = `
+    <div class="filter-bar">
+      <input type="search" class="input search-input" id="grammar-search" placeholder="Search grammar (e.g., 把, 了, 就, 书面语)..." value="${escapeHtml(grammarSearch)}" />
+      <select class="select" id="grammar-phase-filter">
+        <option value="all" ${grammarPhaseFilter === 'all' ? 'selected' : ''}>All Phases (A1–C2)</option>
+        ${state.phases.map((p) => `<option value="${p.id}" ${grammarPhaseFilter === p.id ? 'selected' : ''}>${escapeHtml(p.code)} (${escapeHtml(p.hsk)})</option>`).join('')}
+      </select>
+    </div>
+
+    ${filtered
+      .map(
+        (g) => `
+      <article class="grammar-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h3 style="margin:0;font-size:17px;">${escapeHtml(g.title)}</h3>
+          <span class="badge badge-vermilion">${escapeHtml(g.level)}</span>
+        </div>
+        <div class="grammar-formula">${escapeHtml(g.formula)}</div>
+        <p style="margin:6px 0 8px;color:var(--ink-secondary);font-size:13.5px;">${escapeHtml(g.explanation)}</p>
+        <div class="callout" style="margin-bottom:12px;"><strong>Watch Out:</strong> ${escapeHtml(g.mistake)}</div>
+        <div style="display:flex;flex-direction:column;gap:7px;">
+          ${g.examples
+            .map(
+              (ex) => `
+            <div class="log-row">
+              <div>
+                <div style="font-family:var(--font-hanzi);font-size:16px;font-weight:600;">${escapeHtml(ex.zh)}</div>
+                <div style="font-size:12.5px;color:var(--accent);">${escapeHtml(ex.py)}</div>
+                <div style="font-size:12.5px;color:var(--ink-secondary);">${escapeHtml(ex.en)}</div>
+              </div>
+              <div class="speak-group">
+                <button class="btn btn-xs speak-btn" data-text="${escapeHtml(ex.zh)}" data-slow="0">🔊</button>
+                <button class="btn btn-xs speak-btn" data-text="${escapeHtml(ex.zh)}" data-slow="1">🐢</button>
+              </div>
+            </div>`
+            )
+            .join('')}
+        </div>
+      </article>`
+      )
+      .join('')}
+  `;
+
+  document.getElementById('grammar-search')?.addEventListener('input', (e) => { grammarSearch = e.target.value; renderGrammarHandbook(container); });
+  document.getElementById('grammar-phase-filter')?.addEventListener('change', (e) => { grammarPhaseFilter = e.target.value; renderGrammarHandbook(container); });
+  bindSpeakButtons(container);
+}
+
+// ---------- View 4: Practice Studio (Pinyin Chart, Ear Trainer, Characters, Vocab, Flashcards, Typing & Voice) ----------
+
+function renderPracticeStudioView(root) {
+  root.innerHTML = `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Built-In Practice Studio</h1>
+        <p class="page-subtitle">Everything you need inside one studio: Pinyin Chart, Blind Ear Trainer, Character Anatomy, Vocab SRS, Typing Drills &amp; Voice Shadowing.</p>
+      </div>
+      <div class="header-actions">
+        <button class="btn btn-primary" id="add-vocab-btn">+ Add Word</button>
+        <button class="btn" id="export-anki-btn">Export CSV</button>
+      </div>
+    </div>
+
+    <div class="subtabs" style="flex-wrap:wrap;">
+      <button class="subtab ${practiceSubtab === 'pinyin' ? 'active' : ''}" data-subtab="pinyin">🔊 Pinyin Chart</button>
+      <button class="subtab ${practiceSubtab === 'ear' ? 'active' : ''}" data-subtab="ear">🎯 Ear &amp; Tone Trainer</button>
+      <button class="subtab ${practiceSubtab === 'characters' ? 'active' : ''}" data-subtab="characters">字 Characters &amp; Radicals</button>
+      <button class="subtab ${practiceSubtab === 'vocab' ? 'active' : ''}" data-subtab="vocab">Vocab Bank (${state.vocab.length})</button>
+      <button class="subtab ${practiceSubtab === 'flashcards' ? 'active' : ''}" data-subtab="flashcards">🗂️ Flashcards</button>
+      <button class="subtab ${practiceSubtab === 'typing' ? 'active' : ''}" data-subtab="typing">⌨️ Typing &amp; Voice</button>
+    </div>
+
+    <div id="practice-subview"></div>
+  `;
+
+  root.querySelectorAll('.subtab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      practiceSubtab = btn.dataset.subtab;
+      renderPracticeStudioView(root);
     });
   });
 
   document.getElementById('add-vocab-btn')?.addEventListener('click', () => openVocabFormModal());
   document.getElementById('export-anki-btn')?.addEventListener('click', exportVocabToAnkiCsv);
 
-  const subContainer = document.getElementById('vocab-subview');
-  if (vocabSubtab === 'bank') renderVocabBank(subContainer);
-  else if (vocabSubtab === 'flashcards') renderFlashcardStudio(subContainer);
-  else renderToneLab(subContainer);
+  const sub = document.getElementById('practice-subview');
+  if (practiceSubtab === 'pinyin') renderPinyinChartStudio(sub);
+  else if (practiceSubtab === 'ear') renderEarTrainerStudio(sub);
+  else if (practiceSubtab === 'characters') renderCharacterExplorer(sub);
+  else if (practiceSubtab === 'vocab') renderVocabBank(sub);
+  else if (practiceSubtab === 'flashcards') renderFlashcardStudio(sub);
+  else renderTypingAndVoiceStudio(sub);
+}
+
+function renderPinyinChartStudio(container) {
+  container.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+      <p class="card-desc" style="font-size:13.5px;">Click any tone button below to hear exact Mainland Mandarin (zh-CN) pronunciation. Start with Sound Traps 1–3!</p>
+      <button class="btn btn-sm ${pinyinSlowMode ? 'btn-primary' : ''}" id="pinyin-slow-toggle">🐢 Slow Speed (0.6x): ${pinyinSlowMode ? 'ON' : 'OFF'}</button>
+    </div>
+
+    ${PINYIN_GROUPS.map(
+      (grp) => `
+      <div class="card" style="margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h2 class="card-title">${escapeHtml(grp.title)}</h2>
+          <span class="badge badge-vermilion">${escapeHtml(grp.badge)}</span>
+        </div>
+        <p class="card-desc" style="margin-top:4px;">${escapeHtml(grp.tip)}</p>
+        <div class="pinyin-grid">
+          ${grp.items
+            .map(
+              (item) => `
+            <div class="pinyin-card">
+              <div class="pinyin-base">${escapeHtml(item.base)}</div>
+              <div class="pinyin-tone-row">
+                ${item.tones
+                  .map(
+                    (t) => `
+                  <button class="pinyin-tone-btn speak-btn" data-text="${escapeHtml(t.zh)}" data-slow="${pinyinSlowMode ? '1' : '0'}" title="${escapeHtml(t.py)} (${escapeHtml(t.zh)})">
+                    <span class="pinyin-tone-py">${escapeHtml(t.py)}</span>
+                    <span class="pinyin-tone-zh">${escapeHtml(t.zh)}</span>
+                  </button>`
+                  )
+                  .join('')}
+              </div>
+            </div>`
+            )
+            .join('')}
+        </div>
+      </div>`
+    ).join('')}
+  `;
+
+  document.getElementById('pinyin-slow-toggle')?.addEventListener('click', () => {
+    pinyinSlowMode = !pinyinSlowMode;
+    renderPinyinChartStudio(container);
+  });
+  bindSpeakButtons(container);
+}
+
+function pickNextEarItem() {
+  earAnswered = null;
+  if (earMode === 'single_tones') {
+    const pool = EAR_TRAINER_MODES.single_tones;
+    earCurrentItem = pool[Math.floor(Math.random() * pool.length)];
+  } else if (earMode === 'pinyin_traps') {
+    const pool = EAR_TRAINER_MODES.pinyin_traps;
+    earCurrentItem = pool[Math.floor(Math.random() * pool.length)];
+  } else {
+    const flat = TONE_PAIR_MATRIX.flat();
+    const pick = flat[Math.floor(Math.random() * flat.length)];
+    const distractors = [];
+    while (distractors.length < 3) {
+      const cand = flat[Math.floor(Math.random() * flat.length)];
+      if (cand.pair !== pick.pair && !distractors.includes(cand.pair)) distractors.push(cand.pair);
+    }
+    const choices = [pick.pair, ...distractors].sort(() => Math.random() - 0.5);
+    earCurrentItem = { zh: pick.hanzi, py: pick.pinyin, answer: pick.pair, choices, meaning: pick.meaning };
+  }
+}
+
+function renderEarTrainerStudio(container) {
+  if (!earCurrentItem) pickNextEarItem();
+  const acc = earStats.total > 0 ? Math.round((earStats.correct / earStats.total) * 100) : 0;
+
+  const choices =
+    earMode === 'single_tones'
+      ? [
+          { val: '1', text: '1st Tone (55 · Flat)' },
+          { val: '2', text: '2nd Tone (35 · Rising)' },
+          { val: '3', text: '3rd Tone (21 · Low)' },
+          { val: '4', text: '4th Tone (51 · Falling)' },
+        ]
+      : (earCurrentItem.choices || []).map((c) => ({ val: c, text: c }));
+
+  container.innerHTML = `
+    <div class="quiz-box" style="margin-bottom:20px;">
+      <div style="display:flex;justify-content:center;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
+        <button class="btn btn-sm ${earMode === 'single_tones' ? 'btn-primary' : ''}" data-ear-mode="single_tones">Single 4 Tones</button>
+        <button class="btn btn-sm ${earMode === 'tone_pairs' ? 'btn-primary' : ''}" data-ear-mode="tone_pairs">20 Tone Pairs</button>
+        <button class="btn btn-sm ${earMode === 'pinyin_traps' ? 'btn-primary' : ''}" data-ear-mode="pinyin_traps">Pinyin Traps (j/zh/z · ü)</button>
+      </div>
+
+      <div style="display:flex;justify-content:center;gap:14px;font-size:12.5px;color:var(--ink-secondary);margin-bottom:16px;">
+        <span>Accuracy: <strong>${acc}%</strong> (${earStats.correct}/${earStats.total})</span>
+        <span>Streak: <strong>${earStats.streak}</strong></span>
+      </div>
+
+      <div style="display:flex;justify-content:center;gap:10px;margin:14px 0;">
+        <button class="btn btn-primary" id="ear-play-btn" style="padding:12px 22px;font-size:15px;">🔊 Play Blind Audio</button>
+        <button class="btn" id="ear-play-slow-btn">🐢 Slow</button>
+      </div>
+
+      ${
+        earAnswered
+          ? `<div style="margin:12px 0;padding:10px 14px;border-radius:var(--radius-sm);background:var(--bg-subtle);">
+              <span style="font-family:var(--font-hanzi);font-size:24px;font-weight:700;margin-right:8px;">${escapeHtml(earCurrentItem.zh)}</span>
+              <strong style="color:var(--accent);">${escapeHtml(earCurrentItem.py)}</strong> — ${escapeHtml(earCurrentItem.meaning)}
+            </div>`
+          : `<div style="font-size:13px;color:var(--ink-muted);margin:10px 0;">Listen first, then choose the tone or sound you heard!</div>`
+      }
+
+      <div class="quiz-choices">
+        ${choices
+          .map((c) => {
+            let cls = '';
+            if (earAnswered !== null) {
+              if (c.val === earCurrentItem.answer) cls = 'correct';
+              else if (c.val === earAnswered) cls = 'wrong';
+            }
+            return `<button class="quiz-choice-btn ear-choice-btn ${cls}" data-val="${escapeHtml(c.val)}" ${earAnswered !== null ? 'disabled' : ''}>${escapeHtml(c.text)}</button>`;
+          })
+          .join('')}
+      </div>
+
+      ${
+        earAnswered !== null
+          ? `<div style="margin-top:16px;"><button class="btn btn-primary" id="ear-next-btn">Next Question →</button></div>`
+          : ''
+      }
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+        <div>
+          <h2 class="card-title">Interactive 20 Tone-Pair Matrix</h2>
+          <p class="card-desc">Click any cell to drill 2-syllable rhythm (${isSpeechSupported() ? 'zh-CN Web Speech ready' : 'speech unavailable'}).</p>
+        </div>
+        <button class="btn btn-sm ${toneSlowMode ? 'btn-primary' : ''}" id="tone-slow-toggle">🐢 Slow (0.6x): ${toneSlowMode ? 'ON' : 'OFF'}</button>
+      </div>
+      <div class="tone-matrix-wrap">
+        <table class="tone-matrix">
+          <thead>
+            <tr><th>1st ↓ / 2nd →</th><th>+ Tone 1</th><th>+ Tone 2</th><th>+ Tone 3</th><th>+ Tone 4</th><th>+ Neutral</th></tr>
+          </thead>
+          <tbody>
+            ${TONE_PAIR_MATRIX.map(
+              (row, rIdx) => `
+              <tr>
+                <th>Tone ${rIdx + 1}</th>
+                ${row
+                  .map(
+                    (cell) => `
+                  <td>
+                    <button class="tone-cell-btn speak-btn" data-text="${escapeHtml(cell.hanzi)}" data-slow="${toneSlowMode ? '1' : '0'}">
+                      <div class="tone-cell-pair">${escapeHtml(cell.pair)}</div>
+                      <div class="tone-cell-hanzi">${escapeHtml(cell.hanzi)}</div>
+                      <div class="tone-cell-pinyin">${escapeHtml(cell.pinyin)}</div>
+                      <div class="tone-cell-en">${escapeHtml(cell.meaning)}</div>
+                    </button>
+                  </td>`
+                  )
+                  .join('')}
+              </tr>`
+            ).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  container.querySelectorAll('[data-ear-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      earMode = btn.dataset.earMode;
+      pickNextEarItem();
+      renderEarTrainerStudio(container);
+      speakMandarin(earCurrentItem.zh);
+    });
+  });
+
+  document.getElementById('ear-play-btn')?.addEventListener('click', () => speakMandarin(earCurrentItem.zh, { slow: false }));
+  document.getElementById('ear-play-slow-btn')?.addEventListener('click', () => speakMandarin(earCurrentItem.zh, { slow: true }));
+
+  container.querySelectorAll('.ear-choice-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      earAnswered = btn.dataset.val;
+      earStats.total += 1;
+      if (earAnswered === earCurrentItem.answer) {
+        earStats.correct += 1;
+        earStats.streak += 1;
+      } else {
+        earStats.streak = 0;
+      }
+      renderEarTrainerStudio(container);
+    });
+  });
+
+  document.getElementById('ear-next-btn')?.addEventListener('click', () => {
+    pickNextEarItem();
+    renderEarTrainerStudio(container);
+    speakMandarin(earCurrentItem.zh);
+  });
+
+  document.getElementById('tone-slow-toggle')?.addEventListener('click', () => {
+    toneSlowMode = !toneSlowMode;
+    renderEarTrainerStudio(container);
+  });
+  bindSpeakButtons(container);
+}
+
+function renderCharacterExplorer(container) {
+  const q = charSearch.trim().toLowerCase();
+  const filteredAnatomy = CHARACTER_ANATOMY.filter(
+    (c) => !q || c.char.includes(charSearch.trim()) || c.py.toLowerCase().includes(q) || c.meaning.toLowerCase().includes(q) || c.logic.toLowerCase().includes(q)
+  );
+  const filteredRadicals = CHARACTER_RADICALS.filter(
+    (r) => !q || r.char.includes(charSearch.trim()) || r.name.toLowerCase().includes(q) || r.meaning.toLowerCase().includes(q)
+  );
+
+  container.innerHTML = `
+    <div class="filter-bar">
+      <input type="search" class="input search-input" id="char-search-input" placeholder="Search character, radical, pinyin, or meaning..." value="${escapeHtml(charSearch)}" />
+      <button class="btn btn-sm ${charViewMode === 'anatomy' ? 'btn-primary' : ''}" id="char-mode-anatomy">Character Breakdown (${CHARACTER_ANATOMY.length})</button>
+      <button class="btn btn-sm ${charViewMode === 'radicals' ? 'btn-primary' : ''}" id="char-mode-radicals">18 Core Semantic Radicals</button>
+    </div>
+
+    ${
+      charViewMode === 'radicals'
+        ? `<div class="radical-grid">
+            ${filteredRadicals
+              .map(
+                (r) => `
+              <div class="radical-card">
+                <div class="radical-char">${escapeHtml(r.char)}</div>
+                <div style="font-weight:700;font-size:13.5px;margin-top:4px;">${escapeHtml(r.name)}</div>
+                <div style="font-size:12.5px;color:var(--ink-secondary);margin-top:2px;">${escapeHtml(r.meaning)}</div>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:8px;">
+                  ${r.examples.map((ex) => `<button class="btn btn-xs speak-btn" data-text="${escapeHtml(ex[0])}" data-slow="0">${escapeHtml(ex)}</button>`).join('')}
+                </div>
+              </div>`
+              )
+              .join('')}
+          </div>`
+        : `<div class="anatomy-grid">
+            ${filteredAnatomy
+              .map(
+                (c) => `
+              <div class="vocab-card">
+                <div class="vocab-top">
+                  <div style="display:flex;align-items:baseline;gap:10px;">
+                    <span class="vocab-hanzi" style="font-size:38px;">${escapeHtml(c.char)}</span>
+                    <div>
+                      <div class="vocab-pinyin">${escapeHtml(c.py)}</div>
+                      <div style="font-size:13px;font-weight:650;">${escapeHtml(c.meaning)}</div>
+                    </div>
+                  </div>
+                  <button class="btn btn-xs speak-btn" data-text="${escapeHtml(c.char)}" data-slow="0">🔊</button>
+                </div>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <span class="badge badge-vermilion">${escapeHtml(c.type)}</span>
+                  <span class="badge">${c.strokes} strokes</span>
+                </div>
+                <div style="font-size:12.5px;color:var(--ink-secondary);">
+                  <div><strong>Meaning part:</strong> ${escapeHtml(c.meaningPart)}</div>
+                  <div><strong>Sound hint:</strong> ${escapeHtml(c.soundPart)}</div>
+                  <div style="margin-top:4px;">${escapeHtml(c.logic)}</div>
+                </div>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:auto;padding-top:6px;">
+                  ${c.words.map((w) => `<button class="btn btn-xs speak-btn" data-text="${escapeHtml(w)}" data-slow="0">🔊 ${escapeHtml(w)}</button>`).join('')}
+                </div>
+              </div>`
+              )
+              .join('')}
+          </div>`
+    }
+  `;
+
+  document.getElementById('char-search-input')?.addEventListener('input', (e) => { charSearch = e.target.value; renderCharacterExplorer(container); });
+  document.getElementById('char-mode-anatomy')?.addEventListener('click', () => { charViewMode = 'anatomy'; renderCharacterExplorer(container); });
+  document.getElementById('char-mode-radicals')?.addEventListener('click', () => { charViewMode = 'radicals'; renderCharacterExplorer(container); });
+  bindSpeakButtons(container);
 }
 
 function renderVocabBank(container) {
@@ -1391,11 +1765,7 @@ function renderVocabBank(container) {
     if (vocabCategoryFilter !== 'all' && v.category !== vocabCategoryFilter) return false;
     if (!vocabSearch.trim()) return true;
     const q = vocabSearch.toLowerCase();
-    return (
-      v.hanzi.includes(vocabSearch.trim()) ||
-      (v.pinyin || '').toLowerCase().includes(q) ||
-      (v.meaning || '').toLowerCase().includes(q)
-    );
+    return v.hanzi.includes(vocabSearch.trim()) || (v.pinyin || '').toLowerCase().includes(q) || (v.meaning || '').toLowerCase().includes(q);
   });
 
   container.innerHTML = `
@@ -1415,7 +1785,7 @@ function renderVocabBank(container) {
 
     ${
       filtered.length === 0
-        ? `<div class="empty-state">No vocabulary words match. Add your first word above!</div>`
+        ? `<div class="empty-state">No vocabulary words match.</div>`
         : `<div class="vocab-grid">
             ${filtered
               .map((v) => {
@@ -1433,8 +1803,8 @@ function renderVocabBank(container) {
                         ${vocabShowPinyin ? `<div class="vocab-pinyin">${escapeHtml(v.pinyin)}</div>` : `<div class="vocab-pinyin" style="color:var(--ink-muted);font-weight:500;">(Pinyin hidden)</div>`}
                       </div>
                       <div class="speak-group">
-                        <button class="btn btn-xs speak-btn" data-text="${escapeHtml(v.hanzi)}" data-slow="0" title="Listen normal speed">🔊</button>
-                        <button class="btn btn-xs speak-btn" data-text="${escapeHtml(v.hanzi)}" data-slow="1" title="Listen slow (0.6x)">🐢</button>
+                        <button class="btn btn-xs speak-btn" data-text="${escapeHtml(v.hanzi)}" data-slow="0">🔊</button>
+                        <button class="btn btn-xs speak-btn" data-text="${escapeHtml(v.hanzi)}" data-slow="1">🐢</button>
                       </div>
                     </div>
                     <div class="vocab-meaning">${escapeHtml(v.meaning)}</div>
@@ -1448,7 +1818,7 @@ function renderVocabBank(container) {
                         ? `<div class="vocab-example">
                             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
                               <div class="vocab-example-zh">${escapeHtml(v.example)}</div>
-                              <button class="icon-btn speak-btn" data-text="${escapeHtml(v.example)}" data-slow="0" title="Speak example">🔊</button>
+                              <button class="icon-btn speak-btn" data-text="${escapeHtml(v.example)}" data-slow="0">🔊</button>
                             </div>
                             ${v.exampleEn ? `<div class="vocab-example-en">${escapeHtml(v.exampleEn)}</div>` : ''}
                           </div>`
@@ -1465,19 +1835,9 @@ function renderVocabBank(container) {
     }
   `;
 
-  document.getElementById('vocab-search')?.addEventListener('input', (e) => {
-    vocabSearch = e.target.value;
-    renderVocabBank(container);
-  });
-  document.getElementById('vocab-cat-filter')?.addEventListener('change', (e) => {
-    vocabCategoryFilter = e.target.value;
-    renderVocabBank(container);
-  });
-  document.getElementById('toggle-pinyin-btn')?.addEventListener('click', () => {
-    vocabShowPinyin = !vocabShowPinyin;
-    renderVocabBank(container);
-  });
-
+  document.getElementById('vocab-search')?.addEventListener('input', (e) => { vocabSearch = e.target.value; renderVocabBank(container); });
+  document.getElementById('vocab-cat-filter')?.addEventListener('change', (e) => { vocabCategoryFilter = e.target.value; renderVocabBank(container); });
+  document.getElementById('toggle-pinyin-btn')?.addEventListener('click', () => { vocabShowPinyin = !vocabShowPinyin; renderVocabBank(container); });
   bindSpeakButtons(container);
 
   container.querySelectorAll('.edit-vocab-btn').forEach((btn) => {
@@ -1486,7 +1846,6 @@ function renderVocabBank(container) {
       if (v) openVocabFormModal(v);
     });
   });
-
   container.querySelectorAll('.del-vocab-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       state.vocab = state.vocab.filter((item) => item.id !== btn.dataset.vocabId);
@@ -1519,51 +1878,45 @@ function renderFlashcardStudio(container) {
         <option value="Work" ${fcDeckFilter === 'Work' ? 'selected' : ''}>Work</option>
         <option value="Business/Tech" ${fcDeckFilter === 'Business/Tech' ? 'selected' : ''}>Business/Tech</option>
       </select>
-      <button class="btn btn-sm ${fcShowFrontPinyin ? 'btn-primary' : ''}" id="fc-pinyin-toggle">
-        Front Pinyin: ${fcShowFrontPinyin ? 'ON' : 'OFF'}
-      </button>
+      <button class="btn btn-sm ${fcShowFrontPinyin ? 'btn-primary' : ''}" id="fc-pinyin-toggle">Front Pinyin: ${fcShowFrontPinyin ? 'ON' : 'OFF'}</button>
     </div>
 
     ${
       !card
-        ? `<div class="empty-state">All cards in this deck are mastered! Switch deck filter or add new words.</div>`
+        ? `<div class="empty-state">All cards in this deck are mastered!</div>`
         : `<div class="flashcard-wrap">
             <div style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--ink-muted);">
               <span>Card ${fcIndex + 1} of ${deck.length} · ${escapeHtml(card.category)}</span>
               <span>Shortcuts: Space = flip · 1 / 2 / 3 = rate</span>
             </div>
-
             <div class="flashcard" id="flashcard-surface">
               <div class="flashcard-hanzi">${escapeHtml(card.hanzi)}</div>
               ${fcShowFrontPinyin || fcFlipped ? `<div class="flashcard-pinyin">${escapeHtml(card.pinyin)} ${card.tones ? `· ${escapeHtml(card.tones)}` : ''}</div>` : ''}
               ${
                 fcFlipped
-                  ? `
-                <div class="flashcard-meaning">${escapeHtml(card.meaning)}</div>
-                ${
-                  card.example
-                    ? `<div class="vocab-example" style="margin-top:16px;max-width:440px;width:100%;">
-                        <div class="vocab-example-zh">${escapeHtml(card.example)}</div>
-                        <div class="vocab-example-en">${escapeHtml(card.exampleEn || '')}</div>
-                      </div>`
-                    : ''
-                }
-                <div class="speak-group" style="margin-top:14px;">
-                  <button class="btn btn-sm speak-btn" data-text="${escapeHtml(card.hanzi)}" data-slow="0">🔊 Word</button>
-                  <button class="btn btn-sm speak-btn" data-text="${escapeHtml(card.hanzi)}" data-slow="1">🐢 Slow</button>
-                  ${card.example ? `<button class="btn btn-sm speak-btn" data-text="${escapeHtml(card.example)}" data-slow="0">🔊 Sentence</button>` : ''}
-                </div>`
+                  ? `<div class="flashcard-meaning">${escapeHtml(card.meaning)}</div>
+                     ${
+                       card.example
+                         ? `<div class="vocab-example" style="margin-top:16px;max-width:440px;width:100%;">
+                              <div class="vocab-example-zh">${escapeHtml(card.example)}</div>
+                              <div class="vocab-example-en">${escapeHtml(card.exampleEn || '')}</div>
+                            </div>`
+                         : ''
+                     }
+                     <div class="speak-group" style="margin-top:14px;">
+                       <button class="btn btn-sm speak-btn" data-text="${escapeHtml(card.hanzi)}" data-slow="0">🔊 Word</button>
+                       <button class="btn btn-sm speak-btn" data-text="${escapeHtml(card.hanzi)}" data-slow="1">🐢 Slow</button>
+                       ${card.example ? `<button class="btn btn-sm speak-btn" data-text="${escapeHtml(card.example)}" data-slow="0">🔊 Sentence</button>` : ''}
+                     </div>`
                   : `<div style="margin-top:18px;font-size:13px;color:var(--ink-muted);">Click card or press Space to reveal Pinyin &amp; meaning</div>`
               }
             </div>
-
             <div class="flashcard-actions">
               ${
                 fcFlipped
-                  ? `
-                <button class="btn btn-danger fc-rate-btn" data-mastery="0">1 · Again</button>
-                <button class="btn fc-rate-btn" data-mastery="1">2 · Learning</button>
-                <button class="btn btn-jade fc-rate-btn" data-mastery="2">3 · Mastered ✓</button>`
+                  ? `<button class="btn btn-danger fc-rate-btn" data-mastery="0">1 · Again</button>
+                     <button class="btn fc-rate-btn" data-mastery="1">2 · Learning</button>
+                     <button class="btn btn-jade fc-rate-btn" data-mastery="2">3 · Mastered ✓</button>`
                   : `<button class="btn btn-primary" id="fc-flip-btn">Reveal Answer (Space)</button>`
               }
             </div>
@@ -1571,17 +1924,8 @@ function renderFlashcardStudio(container) {
     }
   `;
 
-  document.getElementById('fc-deck-select')?.addEventListener('change', (e) => {
-    fcDeckFilter = e.target.value;
-    fcIndex = 0;
-    fcFlipped = false;
-    renderFlashcardStudio(container);
-  });
-  document.getElementById('fc-pinyin-toggle')?.addEventListener('click', () => {
-    fcShowFrontPinyin = !fcShowFrontPinyin;
-    renderFlashcardStudio(container);
-  });
-
+  document.getElementById('fc-deck-select')?.addEventListener('change', (e) => { fcDeckFilter = e.target.value; fcIndex = 0; fcFlipped = false; renderFlashcardStudio(container); });
+  document.getElementById('fc-pinyin-toggle')?.addEventListener('click', () => { fcShowFrontPinyin = !fcShowFrontPinyin; renderFlashcardStudio(container); });
   document.getElementById('flashcard-surface')?.addEventListener('click', (e) => {
     if (e.target.closest('.speak-btn')) return;
     fcFlipped = !fcFlipped;
@@ -1593,11 +1937,9 @@ function renderFlashcardStudio(container) {
     if (card) speakMandarin(card.hanzi);
     renderFlashcardStudio(container);
   });
-
   container.querySelectorAll('.fc-rate-btn').forEach((btn) => {
     btn.addEventListener('click', () => rateCurrentFlashcard(Number(btn.dataset.mastery)));
   });
-
   bindSpeakButtons(container);
 }
 
@@ -1610,102 +1952,135 @@ async function rateCurrentFlashcard(newMastery) {
   await persist();
   fcFlipped = false;
   fcIndex = (fcIndex + 1) % Math.max(1, getFlashcardDeck().length);
-  const sub = document.getElementById('vocab-subview');
-  if (sub && currentView === 'vocab' && vocabSubtab === 'flashcards') {
-    renderFlashcardStudio(sub);
-  }
+  const sub = document.getElementById('practice-subview');
+  if (sub && currentView === 'vocab' && practiceSubtab === 'flashcards') renderFlashcardStudio(sub);
 }
 
-function renderToneLab(container) {
+function renderTypingAndVoiceStudio(container) {
+  const drill = TYPING_DRILLS[typingIndex % TYPING_DRILLS.length];
+  const shadow = SHADOW_PROMPTS[shadowSentenceIdx % SHADOW_PROMPTS.length];
+
   container.innerHTML = `
-    <div class="dashboard-grid" style="margin-bottom:18px;">
-      <div class="card">
-        <h2 class="card-title">The 4 Tones + Neutral Tone</h2>
-        <p class="card-desc">Click any syllable to hear its pitch contour (scale 1 = lowest, 5 = highest).</p>
-        <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:14px;">
-          ${[
-            { t: '1st (55)', zh: '妈', py: 'mā', desc: 'High flat' },
-            { t: '2nd (35)', zh: '麻', py: 'má', desc: 'Rising' },
-            { t: '3rd (21)', zh: '马', py: 'mǎ', desc: 'Low flat' },
-            { t: '4th (51)', zh: '骂', py: 'mà', desc: 'Sharp fall' },
-            { t: 'Neutral', zh: '吗', py: 'ma', desc: 'Light tap' },
-          ]
-            .map(
-              (item) => `
-            <button class="tone-cell-btn speak-btn" data-text="${item.zh}" data-slow="${toneSlowMode ? '1' : '0'}">
-              <div class="tone-cell-pair">${item.t}</div>
-              <div class="tone-cell-hanzi">${item.zh}</div>
-              <div class="tone-cell-pinyin">${item.py}</div>
-              <div class="tone-cell-en">${item.desc}</div>
-            </button>`
-            )
-            .join('')}
-        </div>
+    <div class="typing-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span class="badge badge-vermilion">Pinyin Keyboard Typing Drill (${typingIndex + 1}/${TYPING_DRILLS.length})</span>
+        <button class="btn btn-xs speak-btn" data-text="${escapeHtml(drill.expected)}" data-slow="0">🔊 Hear Word</button>
+      </div>
+      <div style="font-size:22px;font-weight:750;margin-top:8px;">${escapeHtml(drill.prompt)}</div>
+      <div style="font-size:13px;color:var(--ink-secondary);margin-top:4px;">
+        Type in Simplified Chinese using your OS Pinyin keyboard (hint: <code>${escapeHtml(drill.hint)}</code> → ${escapeHtml(drill.pinyin)})
       </div>
 
-      <div class="card">
-        <h2 class="card-title">The 4 Pinyin Sound Traps</h2>
-        <ul style="margin:10px 0 0;padding-left:18px;font-size:13.5px;color:var(--ink-secondary);display:flex;flex-direction:column;gap:7px;">
-          <li><strong>j / q / x</strong>: Smile lightly, tip of tongue tucked behind <em>bottom</em> teeth (<code>谢谢 xièxie</code>, <code>请问 qǐngwèn</code>).</li>
-          <li><strong>zh / ch / sh / r</strong>: Curl tongue tip slightly <em>back</em> toward roof of mouth (<code>中国 Zhōngguó</code>).</li>
-          <li><strong>z / c / s</strong>: Tongue flat behind top teeth (<code>z</code> ≈ ds in cads, <code>c</code> ≈ ts in cats).</li>
-          <li><strong>ü (and u after j/q/x/y)</strong>: "ee" tongue + tightly rounded "oo" lips (<code>去 qù</code>, <code>旅行 lǚxíng</code>).</li>
-        </ul>
-      </div>
+      <form id="typing-drill-form">
+        <input type="text" class="input typing-input" id="typing-answer-input" placeholder="Type Hanzi here..." autocomplete="off" />
+        <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;">
+          <button type="submit" class="btn btn-primary">Check Answer</button>
+          <button type="button" class="btn" id="typing-reveal-btn">Reveal</button>
+          <button type="button" class="btn" id="typing-next-btn">Next Word →</button>
+        </div>
+      </form>
+
+      ${
+        typingResult
+          ? `<div style="margin-top:14px;padding:10px 14px;border-radius:var(--radius-sm);background:${typingResult.ok ? 'var(--jade-soft)' : 'var(--danger-soft)'};color:${typingResult.ok ? 'var(--jade)' : 'var(--danger)'};font-weight:650;">
+              ${escapeHtml(typingResult.msg)}
+            </div>`
+          : ''
+      }
     </div>
 
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+    <div class="card" style="max-width:600px;margin:0 auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
         <div>
-          <h2 class="card-title">Interactive 20 Tone-Pair Matrix</h2>
-          <p class="card-desc">Click any cell to hear the tone pair spoken in Mainland Mandarin (${isSpeechSupported() ? 'Web Speech zh-CN ready' : 'browser speech unavailable'}).</p>
+          <h2 class="card-title">Voice Shadowing Studio (Self-Check Your Tones)</h2>
+          <p class="card-desc">Listen to the native sentence, record yourself repeating it, then play back to compare pitch contours.</p>
         </div>
-        <button class="btn btn-sm ${toneSlowMode ? 'btn-primary' : ''}" id="tone-slow-toggle">
-          🐢 Slow Speed (0.6x): ${toneSlowMode ? 'ON' : 'OFF'}
+        <button class="btn btn-xs" id="shadow-next-btn">Next Sentence →</button>
+      </div>
+
+      <div style="background:var(--bg-subtle);border-radius:var(--radius-md);padding:16px;margin:14px 0;">
+        <div style="font-family:var(--font-hanzi);font-size:21px;font-weight:700;">${escapeHtml(shadow.zh)}</div>
+        <div style="font-size:13.5px;color:var(--accent);margin-top:4px;">${escapeHtml(shadow.py)}</div>
+        <div style="font-size:13px;color:var(--ink-secondary);margin-top:3px;">${escapeHtml(shadow.en)}</div>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button class="btn btn-sm speak-btn" data-text="${escapeHtml(shadow.zh)}" data-slow="0">🔊 Listen Normal</button>
+        <button class="btn btn-sm speak-btn" data-text="${escapeHtml(shadow.zh)}" data-slow="1">🐢 Listen Slow</button>
+        <button class="btn btn-sm ${isRecordingVoice ? 'btn-danger' : 'btn-primary'}" id="voice-record-btn">
+          ${isRecordingVoice ? '■ Stop Recording' : '🎙️ Record My Voice'}
         </button>
       </div>
 
-      <div class="tone-matrix-wrap">
-        <table class="tone-matrix">
-          <thead>
-            <tr>
-              <th>1st ↓ / 2nd →</th>
-              <th>+ Tone 1</th>
-              <th>+ Tone 2</th>
-              <th>+ Tone 3</th>
-              <th>+ Tone 4</th>
-              <th>+ Neutral</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${TONE_PAIR_MATRIX.map(
-              (row, rIdx) => `
-              <tr>
-                <th>Tone ${rIdx + 1}</th>
-                ${row
-                  .map(
-                    (cell) => `
-                  <td>
-                    <button class="tone-cell-btn speak-btn" data-text="${escapeHtml(cell.hanzi)}" data-slow="${toneSlowMode ? '1' : '0'}">
-                      <div class="tone-cell-pair">${escapeHtml(cell.pair)}</div>
-                      <div class="tone-cell-hanzi">${escapeHtml(cell.hanzi)}</div>
-                      <div class="tone-cell-pinyin">${escapeHtml(cell.pinyin)}</div>
-                      <div class="tone-cell-en">${escapeHtml(cell.meaning)}</div>
-                    </button>
-                  </td>`
-                  )
-                  .join('')}
-              </tr>`
-            ).join('')}
-          </tbody>
-        </table>
-      </div>
+      ${
+        lastRecordingUrl
+          ? `<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+              <div style="font-size:12px;font-weight:700;color:var(--ink-muted);margin-bottom:6px;">YOUR RECORDING (Play &amp; Compare Against Native Audio)</div>
+              <audio controls src="${lastRecordingUrl}" style="width:100%;"></audio>
+            </div>`
+          : ''
+      }
     </div>
   `;
 
-  document.getElementById('tone-slow-toggle')?.addEventListener('click', () => {
-    toneSlowMode = !toneSlowMode;
-    renderToneLab(container);
+  document.getElementById('typing-drill-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const val = (document.getElementById('typing-answer-input')?.value || '').trim();
+    if (val === drill.expected) {
+      typingResult = { ok: true, msg: `Correct! ${drill.expected} (${drill.pinyin}) ✓` };
+      speakMandarin(drill.expected);
+    } else {
+      typingResult = { ok: false, msg: `Expected "${drill.expected}" (${drill.pinyin}). You typed "${val || '(empty)'}". Try switching to your Simplified Pinyin keyboard!` };
+    }
+    renderTypingAndVoiceStudio(container);
+  });
+
+  document.getElementById('typing-reveal-btn')?.addEventListener('click', () => {
+    typingResult = { ok: true, msg: `Answer: ${drill.expected} (${drill.pinyin})` };
+    speakMandarin(drill.expected);
+    renderTypingAndVoiceStudio(container);
+  });
+
+  document.getElementById('typing-next-btn')?.addEventListener('click', () => {
+    typingIndex = (typingIndex + 1) % TYPING_DRILLS.length;
+    typingResult = null;
+    renderTypingAndVoiceStudio(container);
+  });
+
+  document.getElementById('shadow-next-btn')?.addEventListener('click', () => {
+    shadowSentenceIdx = (shadowSentenceIdx + 1) % SHADOW_PROMPTS.length;
+    renderTypingAndVoiceStudio(container);
+  });
+
+  document.getElementById('voice-record-btn')?.addEventListener('click', async () => {
+    if (isRecordingVoice && mediaRecorder) {
+      mediaRecorder.stop();
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      showToast('Microphone recording is not supported in this browser.', 'error');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordingChunks = [];
+      mediaRecorder = new MediaRecorder(stream);
+      mediaRecorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) recordingChunks.push(ev.data);
+      };
+      mediaRecorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        if (lastRecordingUrl) URL.revokeObjectURL(lastRecordingUrl);
+        lastRecordingUrl = URL.createObjectURL(new Blob(recordingChunks, { type: 'audio/webm' }));
+        isRecordingVoice = false;
+        renderTypingAndVoiceStudio(container);
+      };
+      mediaRecorder.start();
+      isRecordingVoice = true;
+      renderTypingAndVoiceStudio(container);
+    } catch (err) {
+      showToast(`Mic access denied: ${err.message}`, 'error');
+    }
   });
 
   bindSpeakButtons(container);
@@ -1715,10 +2090,8 @@ function bindSpeakButtons(scope) {
   scope.querySelectorAll('.speak-btn').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const text = btn.dataset.text;
-      const slow = btn.dataset.slow === '1';
-      const ok = speakMandarin(text, { slow });
-      if (!ok) showToast('Speech synthesis is unavailable in this browser.', 'error');
+      const ok = speakMandarin(btn.dataset.text, { slow: btn.dataset.slow === '1' });
+      if (!ok) showToast('Speech synthesis unavailable in this browser.', 'error');
     });
   });
 }
@@ -1730,12 +2103,237 @@ function exportVocabToAnkiCsv() {
       .join(',')
   );
   const csv = '\uFEFF' + ['Hanzi,Pinyin,Meaning,Example,ExampleEn,Tags', ...rows].join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  downloadBlob(blob, `hanzipath-anki-vocab-${todayIso()}.csv`);
-  showToast(`Exported ${state.vocab.length} words to Anki CSV!`, 'success');
+  downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `hanzipath-vocab-${todayIso()}.csv`);
+  showToast(`Exported ${state.vocab.length} words to CSV!`, 'success');
 }
 
-// ---------- View 5: 30-Min Schedule ----------
+// ---------- View 5: Materials Vault (100% Built-In Handbooks + Private Cloud File Storage) ----------
+
+function renderVaultView(root) {
+  const filtered = state.materials
+    .filter((m) => (vaultPhaseFilter === 'all' ? true : m.phaseId === vaultPhaseFilter))
+    .filter((m) => (vaultTypeFilter === 'all' ? true : m.type === vaultTypeFilter))
+    .filter((m) => (vaultTagFilter === 'all' ? true : (m.tags || []).includes(vaultTagFilter)))
+    .filter((m) => (vaultFavoritesOnly ? Boolean(m.favorite) : true))
+    .filter((m) => {
+      if (!vaultSearch.trim()) return true;
+      const q = vaultSearch.toLowerCase();
+      return (
+        m.title.toLowerCase().includes(q) ||
+        (m.notes || '').toLowerCase().includes(q) ||
+        (m.content || '').toLowerCase().includes(q) ||
+        (m.fileName || '').toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)));
+
+  root.innerHTML = `
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Internal Materials Vault</h1>
+        <p class="page-subtitle">Built-in Study Handbooks + your personal Markdown notes &amp; uploaded PDFs/audio/images — synced privately via Supabase Storage.</p>
+      </div>
+      <div class="header-actions">
+        <button class="btn btn-primary" id="vault-upload-btn">+ Upload File</button>
+        <button class="btn" id="vault-add-note-btn">+ New Study Note</button>
+      </div>
+    </div>
+
+    <div class="dropzone" id="vault-dropzone">
+      <input type="file" id="vault-file-input" class="hidden" multiple />
+      <div class="dropzone-title">Drop files here to store in your Materials Vault (or click to browse)</div>
+      <div class="dropzone-sub">
+        PDFs, MP3/M4A audio, images, Markdown/TXT, CSVs · Saved locally + ${cloudUser ? 'uploaded automatically to your private Supabase Storage bucket (≤ 25 MB)' : 'sign in to Supabase Cloud to sync files across devices'}
+      </div>
+    </div>
+
+    <div class="filter-bar">
+      <input type="search" class="input search-input" id="vault-search" placeholder="Search handbooks, personal notes, or uploaded files..." value="${escapeHtml(vaultSearch)}" />
+      <select class="select" id="vault-phase-filter">
+        <option value="all" ${vaultPhaseFilter === 'all' ? 'selected' : ''}>All Phases</option>
+        ${state.phases.map((p) => `<option value="${p.id}" ${vaultPhaseFilter === p.id ? 'selected' : ''}>${escapeHtml(p.code)} (${escapeHtml(p.hsk)})</option>`).join('')}
+      </select>
+      <select class="select" id="vault-type-filter">
+        <option value="all" ${vaultTypeFilter === 'all' ? 'selected' : ''}>All Types</option>
+        <option value="Study Guide" ${vaultTypeFilter === 'Study Guide' ? 'selected' : ''}>Study Guide</option>
+        <option value="Note / Markdown" ${vaultTypeFilter === 'Note / Markdown' ? 'selected' : ''}>Note / Markdown</option>
+        <option value="Uploaded File" ${vaultTypeFilter === 'Uploaded File' ? 'selected' : ''}>Uploaded File</option>
+      </select>
+      <select class="select" id="vault-tag-filter">
+        <option value="all" ${vaultTagFilter === 'all' ? 'selected' : ''}>All Focuses</option>
+        <option value="Phonetics" ${vaultTagFilter === 'Phonetics' ? 'selected' : ''}>Phonetics</option>
+        <option value="Everyday" ${vaultTagFilter === 'Everyday' ? 'selected' : ''}>Everyday</option>
+        <option value="Travel" ${vaultTagFilter === 'Travel' ? 'selected' : ''}>Travel</option>
+        <option value="Work" ${vaultTagFilter === 'Work' ? 'selected' : ''}>Work</option>
+        <option value="Business/Tech" ${vaultTagFilter === 'Business/Tech' ? 'selected' : ''}>Business/Tech</option>
+      </select>
+      <button class="btn btn-sm ${vaultFavoritesOnly ? 'btn-primary' : ''}" id="vault-fav-btn">★ Favorites</button>
+    </div>
+
+    ${
+      filtered.length === 0
+        ? `<div class="empty-state">No materials found. Upload a file or create a personal Markdown study note!</div>`
+        : `<div class="vault-grid">
+            ${filtered
+              .map((m) => {
+                const ph = getPhaseById(m.phaseId);
+                const isFile = m.type === 'Uploaded File';
+                return `
+                  <article class="material-card">
+                    <div>
+                      <div class="material-head">
+                        <h3 class="material-title">${escapeHtml(m.title)}</h3>
+                        <button class="star-btn ${m.favorite ? 'active' : ''}" data-mat-id="${m.id}" title="Toggle favorite">${m.favorite ? '★' : '☆'}</button>
+                      </div>
+                      <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;">
+                        <span class="badge badge-vermilion">${escapeHtml(m.type)}</span>
+                        ${ph ? `<span class="badge">${escapeHtml(ph.code)}</span>` : ''}
+                        ${isFile && m.fileSize ? `<span class="badge">${formatBytes(m.fileSize)}</span>` : ''}
+                        ${isFile && m.storagePath ? `<span class="badge badge-jade">Cloud ✓</span>` : ''}
+                        ${(m.tags || []).slice(0, 2).map((t) => `<span class="badge ${tagBadgeClass(t)}">${escapeHtml(t)}</span>`).join('')}
+                      </div>
+                      <p class="material-notes">${escapeHtml(m.notes || (isFile ? m.fileName : '') || 'Click Read to open.')}</p>
+                    </div>
+                    <div class="material-foot">
+                      <div style="display:flex;gap:6px;">
+                        <button class="btn btn-xs btn-primary preview-mat-btn" data-mat-id="${m.id}">${isFile ? 'Preview' : 'Read / Edit'}</button>
+                        <button class="btn btn-xs edit-mat-btn" data-mat-id="${m.id}">Edit</button>
+                      </div>
+                      <button class="icon-btn delete-mat-btn" data-mat-id="${m.id}" title="Delete material">✕</button>
+                    </div>
+                  </article>`;
+              })
+              .join('')}
+          </div>`
+    }
+  `;
+
+  const fileInput = document.getElementById('vault-file-input');
+  const dropzone = document.getElementById('vault-dropzone');
+  document.getElementById('vault-upload-btn')?.addEventListener('click', () => fileInput?.click());
+  dropzone?.addEventListener('click', () => fileInput?.click());
+
+  dropzone?.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('drag-over'); });
+  dropzone?.addEventListener('dragleave', () => dropzone.classList.remove('drag-over'));
+  dropzone?.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    dropzone.classList.remove('drag-over');
+    if (e.dataTransfer?.files?.length) {
+      await handleVaultFileUpload(e.dataTransfer.files);
+      renderVaultView(root);
+    }
+  });
+  fileInput?.addEventListener('change', async (e) => {
+    if (e.target.files?.length) {
+      await handleVaultFileUpload(e.target.files);
+      fileInput.value = '';
+      renderVaultView(root);
+    }
+  });
+
+  document.getElementById('vault-add-note-btn')?.addEventListener('click', () => openMaterialFormModal(null, 'Note / Markdown'));
+  document.getElementById('vault-search')?.addEventListener('input', (e) => { vaultSearch = e.target.value; renderVaultView(root); });
+  document.getElementById('vault-phase-filter')?.addEventListener('change', (e) => { vaultPhaseFilter = e.target.value; renderVaultView(root); });
+  document.getElementById('vault-type-filter')?.addEventListener('change', (e) => { vaultTypeFilter = e.target.value; renderVaultView(root); });
+  document.getElementById('vault-tag-filter')?.addEventListener('change', (e) => { vaultTagFilter = e.target.value; renderVaultView(root); });
+  document.getElementById('vault-fav-btn')?.addEventListener('click', () => { vaultFavoritesOnly = !vaultFavoritesOnly; renderVaultView(root); });
+
+  root.querySelectorAll('.star-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const m = state.materials.find((item) => item.id === btn.dataset.matId);
+      if (!m) return;
+      m.favorite = !m.favorite;
+      await persist();
+      renderVaultView(root);
+    });
+  });
+
+  root.querySelectorAll('.preview-mat-btn').forEach((btn) => {
+    btn.addEventListener('click', () => openMaterialPreviewModal(btn.dataset.matId));
+  });
+
+  root.querySelectorAll('.edit-mat-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const m = state.materials.find((item) => item.id === btn.dataset.matId);
+      if (m) openMaterialFormModal(m);
+    });
+  });
+
+  root.querySelectorAll('.delete-mat-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const m = state.materials.find((item) => item.id === btn.dataset.matId);
+      if (!m || !confirm(`Delete "${m.title}" from your Vault?`)) return;
+      if (m.fileId) await deleteFileRecord(m.fileId);
+      if (m.storagePath && cloudUser) {
+        try { await deleteFileFromSupabaseStorage(m.storagePath); } catch { /* ignore */ }
+      }
+      state.materials = state.materials.filter((item) => item.id !== m.id);
+      state.lessons.forEach((l) => {
+        if (l.materialIds) l.materialIds = l.materialIds.filter((id) => id !== m.id);
+      });
+      await persist();
+      showToast('Material removed.');
+      renderVaultView(root);
+    });
+  });
+}
+
+async function handleVaultFileUpload(fileList) {
+  let count = 0;
+  let cloudUploaded = 0;
+  for (const file of Array.from(fileList)) {
+    const fileId = uid('file');
+    await saveFileRecord({
+      id: fileId,
+      name: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      size: file.size,
+      blob: file,
+    });
+
+    let storagePath = null;
+    if (cloudUser && file.size <= 25 * 1024 * 1024) {
+      try {
+        storagePath = await uploadFileToSupabaseStorage(cloudUser.id, {
+          id: fileId,
+          name: file.name,
+          blob: file,
+          mimeType: file.type,
+        });
+        cloudUploaded++;
+      } catch (err) {
+        showToast(`Local save OK, cloud file upload failed: ${err.message}`, 'error');
+      }
+    }
+
+    state.materials.unshift({
+      id: uid('mat'),
+      title: file.name.replace(/\.[^.]+$/, ''),
+      phaseId: state.profile.activePhaseId,
+      type: 'Uploaded File',
+      tags: ['Everyday'],
+      favorite: false,
+      notes: `Uploaded file: ${file.name} (${formatBytes(file.size)})`,
+      content: '',
+      fileId,
+      storagePath,
+      fileName: file.name,
+      fileSize: file.size,
+      fileMime: file.type || 'application/octet-stream',
+      createdAt: new Date().toISOString(),
+    });
+    count++;
+  }
+  await persist();
+  showToast(
+    cloudUploaded > 0
+      ? `Saved ${count} file(s) locally & synced to private Supabase Storage!`
+      : `Saved ${count} file(s) to your local Vault!`,
+    'success'
+  );
+}
+
+// ---------- View 6: 30-Min Schedule ----------
 
 function renderScheduleView(root) {
   const stage = WEEKLY_SCHEDULES[scheduleStageId] || WEEKLY_SCHEDULES['stage-a'];
@@ -1745,7 +2343,7 @@ function renderScheduleView(root) {
     <div class="page-header">
       <div>
         <h1 class="page-title">Your 30-Minute/Day Weekly Playbook</h1>
-        <p class="page-subtitle">Simplified Chinese · Recognition &amp; Pinyin typing first · Everyday &amp; Travel → Business/Tech &amp; Work.</p>
+        <p class="page-subtitle">100% built inside HanziPath · Simplified Chinese · Everyday &amp; Travel → Business, Tech &amp; Work.</p>
       </div>
     </div>
 
@@ -1776,32 +2374,6 @@ function renderScheduleView(root) {
         </div>`
         )
         .join('')}
-    </div>
-
-    <div class="dashboard-grid">
-      <div class="card">
-        <h2 class="card-title">Zero-Extra-Time Passive Audio Multiplier</h2>
-        <p class="card-desc">Keep desk study strictly at 30 min/day — optionally play re-listened Mandarin audio on walks/commutes to double yearly speed.</p>
-        <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;font-size:13px;">
-          <div class="log-row"><span><strong>Travel Survival (HSK 1–2)</strong></span><span>Month 8–10 (pure 30m) · <strong>Month 5–6</strong> (+audio)</span></div>
-          <div class="log-row"><span><strong>Everyday Chat (HSK 3)</strong></span><span>Month 18–22 · <strong>Month 12–14</strong> (+audio)</span></div>
-          <div class="log-row"><span><strong>Workplace Bridge (HSK 4)</strong></span><span>Year 3–3.5 · <strong>Year 2</strong> (+audio)</span></div>
-          <div class="log-row"><span><strong>Business/Tech Fluency (HSK 5)</strong></span><span>Year 5–6 · <strong>Year 3–3.5</strong> (+audio)</span></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2 class="card-title">7 Golden Rules for 30 Min/Day</h2>
-        <ol style="margin:10px 0 0;padding-left:18px;font-size:13px;color:var(--ink-secondary);display:flex;flex-direction:column;gap:6px;">
-          <li><strong>Fix tones in Month 1</strong> — 2 tutor checks early beat 2 years of unlearning.</li>
-          <li><strong>Skip handwriting from memory</strong> — prioritize character recognition + Pinyin typing.</li>
-          <li><strong>Cap SRS at 7–8 minutes/day</strong> (max 5 new words) so input &amp; speaking dominate.</li>
-          <li><strong>Turn off Pinyin early</strong> when re-reading Du Chinese / graded stories.</li>
-          <li><strong>Read at 95–98% comprehension</strong> so reading feels addictive, not exhausting.</li>
-          <li><strong>One 30m tutor call per week</strong> replaces that day’s study slot cleanly.</li>
-          <li><strong>Pivot to real tech &amp; work media at Phase 3</strong> (少数派, 36Kr, 硅谷101, 晚点 LatePost).</li>
-        </ol>
-      </div>
     </div>
   `;
 
@@ -1834,6 +2406,132 @@ function closeModal() {
   overlay.setAttribute('aria-hidden', 'true');
 }
 
+function openCloudModal() {
+  if (cloudUser) {
+    openModal(`
+      <div class="modal-head">
+        <h3>Supabase Realtime Cloud Sync</h3>
+        <button class="icon-btn" id="close-modal-btn">✕</button>
+      </div>
+      <div class="callout" style="margin-bottom:14px;">
+        <strong>Connected as:</strong> ${escapeHtml(cloudUser.email)}<br/>
+        <strong>Project:</strong> <code>${escapeHtml(SUPABASE_URL)}</code><br/>
+        <strong>Security:</strong> Strict Postgres Row Level Security (RLS) isolates your lessons, notes, streak, vocab, and uploaded files privately to your account. Changes sync in real time across devices.
+      </div>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <button class="btn btn-danger btn-sm" id="cloud-signout-btn">Sign Out</button>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-sm" id="cloud-pull-btn">Refresh from Cloud ↓</button>
+          <button class="btn btn-sm btn-primary" id="cloud-push-btn">Sync Now ↑</button>
+        </div>
+      </div>
+    `);
+
+    document.getElementById('close-modal-btn')?.addEventListener('click', closeModal);
+    document.getElementById('cloud-signout-btn')?.addEventListener('click', async () => {
+      await signOutCloud();
+      await connectCloudSession(null);
+      closeModal();
+      showToast('Signed out. Local copy remains in browser storage.');
+      renderCurrentView();
+    });
+    document.getElementById('cloud-push-btn')?.addEventListener('click', async () => {
+      try {
+        cloudSyncStatus = 'syncing';
+        updateCloudIndicators();
+        await pushWorkspaceToSupabase(cloudUser.id, state);
+        cloudSyncStatus = 'synced';
+        updateCloudIndicators();
+        showToast('Synced workspace to Supabase!', 'success');
+      } catch (err) {
+        cloudSyncStatus = 'error';
+        updateCloudIndicators();
+        showToast(`Sync failed: ${err.message}`, 'error');
+      }
+    });
+    document.getElementById('cloud-pull-btn')?.addEventListener('click', async () => {
+      await connectCloudSession(cloudUser, { showWelcome: false });
+      closeModal();
+      showToast('Pulled latest cloud data!', 'success');
+    });
+    return;
+  }
+
+  let authMode = 'signin'; // 'signin' | 'signup'
+  const renderAuthDialog = () => {
+    openModal(`
+      <div class="modal-head">
+        <h3>Supabase Realtime Cloud Sync</h3>
+        <button class="icon-btn" id="close-modal-btn">✕</button>
+      </div>
+      <div class="callout" style="margin-bottom:14px;">
+        <strong>Real-time Postgres database + Private File Storage (25 MB/file).</strong><br/>
+        Create a personal account or sign in to sync your lessons, study streak, vocabulary SRS, notes, and uploaded files live across your laptop and phone. Protected by Postgres Row Level Security.
+      </div>
+      <div class="subtabs" style="margin-bottom:14px;">
+        <button class="subtab ${authMode === 'signin' ? 'active' : ''}" id="auth-tab-signin">Sign In</button>
+        <button class="subtab ${authMode === 'signup' ? 'active' : ''}" id="auth-tab-signup">Create Account</button>
+      </div>
+      <form class="form-grid" id="supabase-auth-form">
+        <div class="field">
+          <label>Email</label>
+          <input type="email" class="input" name="email" placeholder="you@example.com" required />
+        </div>
+        <div class="field">
+          <label>Password (min 6 characters)</label>
+          <input type="password" class="input" name="password" minlength="6" placeholder="••••••••" required />
+        </div>
+        <div id="auth-feedback" style="font-size:12.5px;color:var(--ink-secondary);"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn" id="cancel-modal-btn">Continue Local Only</button>
+          <button type="submit" class="btn btn-primary" id="auth-submit-btn">${authMode === 'signin' ? 'Sign In & Sync' : 'Create Account'}</button>
+        </div>
+      </form>
+    `);
+
+    document.getElementById('close-modal-btn')?.addEventListener('click', closeModal);
+    document.getElementById('cancel-modal-btn')?.addEventListener('click', closeModal);
+    document.getElementById('auth-tab-signin')?.addEventListener('click', () => { authMode = 'signin'; renderAuthDialog(); });
+    document.getElementById('auth-tab-signup')?.addEventListener('click', () => { authMode = 'signup'; renderAuthDialog(); });
+
+    document.getElementById('supabase-auth-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const email = String(fd.get('email')).trim();
+      const password = String(fd.get('password'));
+      const fb = document.getElementById('auth-feedback');
+      const btn = document.getElementById('auth-submit-btn');
+      if (btn) btn.disabled = true;
+      if (fb) fb.textContent = authMode === 'signin' ? 'Signing in...' : 'Creating your private Supabase account...';
+
+      try {
+        if (authMode === 'signup') {
+          const data = await signUpEmail(email, password);
+          if (data?.session?.user) {
+            await connectCloudSession(data.session.user, { showWelcome: true });
+            closeModal();
+          } else {
+            if (fb) fb.textContent = 'Account created! Check your email to confirm your address, then return here and Sign In.';
+            showToast('Check your email to confirm your account!', 'success');
+          }
+        } else {
+          const data = await signInEmail(email, password);
+          if (data?.user) {
+            await connectCloudSession(data.user, { showWelcome: true });
+            closeModal();
+          }
+        }
+      } catch (err) {
+        if (fb) fb.textContent = err.message;
+        showToast(err.message, 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  };
+  renderAuthDialog();
+}
+
 function openLogSessionModal(defaultMinutes = null) {
   const mins = defaultMinutes || state.profile.dailyGoalMin || 30;
   openModal(`
@@ -1843,14 +2541,8 @@ function openLogSessionModal(defaultMinutes = null) {
     </div>
     <form class="form-grid" id="log-session-form">
       <div class="form-row-2">
-        <div class="field">
-          <label>Date</label>
-          <input type="date" class="input" name="date" value="${todayIso()}" required />
-        </div>
-        <div class="field">
-          <label>Minutes Studied</label>
-          <input type="number" class="input" name="minutes" min="1" max="600" value="${mins}" required />
-        </div>
+        <div class="field"><label>Date</label><input type="date" class="input" name="date" value="${todayIso()}" required /></div>
+        <div class="field"><label>Minutes Studied</label><input type="number" class="input" name="minutes" min="1" max="600" value="${mins}" required /></div>
       </div>
       <div class="field">
         <label>Phase</label>
@@ -1858,17 +2550,13 @@ function openLogSessionModal(defaultMinutes = null) {
           ${state.phases.map((p) => `<option value="${p.id}" ${p.id === state.profile.activePhaseId ? 'selected' : ''}>${escapeHtml(p.code)} — ${escapeHtml(p.title)}</option>`).join('')}
         </select>
       </div>
-      <div class="field">
-        <label>What did you practice?</label>
-        <input type="text" class="input" name="note" placeholder="e.g., Tone pair matrix + HelloChinese Lesson 1 + 10m audio" />
-      </div>
+      <div class="field"><label>What did you practice?</label><input type="text" class="input" name="note" placeholder="e.g., Pinyin Chart + Ear Trainer + 第一杯咖啡" /></div>
       <div class="modal-footer">
         <button type="button" class="btn" id="cancel-modal-btn">Cancel</button>
         <button type="submit" class="btn btn-primary">Save Log</button>
       </div>
     </form>
   `);
-
   document.getElementById('close-modal-btn')?.addEventListener('click', closeModal);
   document.getElementById('cancel-modal-btn')?.addEventListener('click', closeModal);
   document.getElementById('log-session-form')?.addEventListener('submit', async (e) => {
@@ -1898,57 +2586,32 @@ function openLessonFormModal(existing = null) {
       <button class="icon-btn" id="close-modal-btn">✕</button>
     </div>
     <form class="form-grid" id="lesson-form">
-      <div class="field">
-        <label>Lesson Title</label>
-        <input type="text" class="input" name="title" value="${escapeHtml(existing?.title || '')}" placeholder="e.g., iTalki Session #3: Hotel Check-in & Didi" required />
-      </div>
+      <div class="field"><label>Lesson Title</label><input type="text" class="input" name="title" value="${escapeHtml(existing?.title || '')}" required /></div>
       <div class="form-row-2">
         <div class="field">
           <label>Phase</label>
           <select class="select" name="phaseId">
-            ${state.phases
-              .map(
-                (p) =>
-                  `<option value="${p.id}" ${(existing?.phaseId || (selectedPhaseFilter !== 'all' ? selectedPhaseFilter : state.profile.activePhaseId)) === p.id ? 'selected' : ''}>${escapeHtml(p.code)} — ${escapeHtml(p.title)}</option>`
-              )
-              .join('')}
+            ${state.phases.map((p) => `<option value="${p.id}" ${(existing?.phaseId || (selectedPhaseFilter !== 'all' ? selectedPhaseFilter : state.profile.activePhaseId)) === p.id ? 'selected' : ''}>${escapeHtml(p.code)} — ${escapeHtml(p.title)}</option>`).join('')}
           </select>
         </div>
-        <div class="field">
-          <label>Duration (minutes)</label>
-          <input type="number" class="input" name="durationMin" min="5" max="240" value="${existing?.durationMin || 30}" />
-        </div>
+        <div class="field"><label>Duration (minutes)</label><input type="number" class="input" name="durationMin" min="5" max="240" value="${existing?.durationMin || 30}" /></div>
       </div>
-      <div class="field">
-        <label>Tags (comma separated: Phonetics, Everyday, Travel, Work, Business/Tech)</label>
-        <input type="text" class="input" name="tags" value="${escapeHtml((existing?.tags || ['Everyday']).join(', '))}" />
-      </div>
-      <div class="field">
-        <label>Short Summary</label>
-        <input type="text" class="input" name="summary" value="${escapeHtml(existing?.summary || '')}" placeholder="Key goal for this 30-minute session" />
-      </div>
-      <div class="field">
-        <label>Lesson Guide / Outline (Markdown)</label>
-        <textarea class="textarea" name="guide" rows="5" placeholder="### Key Phrases&#10;- ...">${escapeHtml(existing?.guide || '')}</textarea>
-      </div>
+      <div class="field"><label>Tags (comma separated)</label><input type="text" class="input" name="tags" value="${escapeHtml((existing?.tags || ['Everyday']).join(', '))}" /></div>
+      <div class="field"><label>Short Summary</label><input type="text" class="input" name="summary" value="${escapeHtml(existing?.summary || '')}" /></div>
+      <div class="field"><label>Lesson Guide (Markdown)</label><textarea class="textarea" name="guide" rows="5">${escapeHtml(existing?.guide || '')}</textarea></div>
       <div class="modal-footer">
         <button type="button" class="btn" id="cancel-modal-btn">Cancel</button>
         <button type="submit" class="btn btn-primary">${isEdit ? 'Save Changes' : 'Create Lesson'}</button>
       </div>
     </form>
   `);
-
   document.getElementById('close-modal-btn')?.addEventListener('click', closeModal);
   document.getElementById('cancel-modal-btn')?.addEventListener('click', closeModal);
   document.getElementById('lesson-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const tags = String(fd.get('tags') || '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const tags = String(fd.get('tags') || '').split(',').map((s) => s.trim()).filter(Boolean);
     const phaseId = fd.get('phaseId');
-
     if (isEdit) {
       existing.title = String(fd.get('title')).trim();
       existing.phaseId = phaseId;
@@ -1957,11 +2620,10 @@ function openLessonFormModal(existing = null) {
       existing.summary = String(fd.get('summary') || '').trim();
       existing.guide = String(fd.get('guide') || '');
     } else {
-      const samePhase = state.lessons.filter((l) => l.phaseId === phaseId);
       state.lessons.push({
         id: uid('les'),
         phaseId,
-        order: samePhase.length + 1,
+        order: state.lessons.filter((l) => l.phaseId === phaseId).length + 1,
         title: String(fd.get('title')).trim(),
         durationMin: Number(fd.get('durationMin')) || 30,
         tags,
@@ -1971,37 +2633,33 @@ function openLessonFormModal(existing = null) {
         guide: String(fd.get('guide') || ''),
         userNotes: '',
         materialIds: [],
+        vocabIds: [],
       });
     }
-
     await persist();
     closeModal();
-    showToast(isEdit ? 'Lesson updated.' : 'Custom lesson added!', 'success');
+    showToast(isEdit ? 'Lesson updated.' : 'Custom lesson created!', 'success');
     if (activeDrawerLessonId && isEdit) openLessonDrawer(existing.id);
     renderCurrentView();
   });
 }
 
-function openMaterialFormModal(existing = null, defaultType = 'Link / Web') {
+function openMaterialFormModal(existing = null, defaultType = 'Note / Markdown') {
   const isEdit = Boolean(existing);
   const matType = existing?.type || defaultType;
-
   openModal(
     `
     <div class="modal-head">
-      <h3>${isEdit ? 'Edit Material' : matType === 'Note / Markdown' ? 'New Markdown Study Note' : 'Add Learning Material'}</h3>
+      <h3>${isEdit ? 'Edit Material' : 'New Study Note / Handbook'}</h3>
       <button class="icon-btn" id="close-modal-btn">✕</button>
     </div>
     <form class="form-grid" id="material-form">
-      <div class="field">
-        <label>Title</label>
-        <input type="text" class="input" name="title" value="${escapeHtml(existing?.title || '')}" placeholder="e.g., Beijing Business Trip Phrases" required />
-      </div>
+      <div class="field"><label>Title</label><input type="text" class="input" name="title" value="${escapeHtml(existing?.title || '')}" placeholder="e.g., My Work Meeting Vocabulary Sheet" required /></div>
       <div class="form-row-2">
         <div class="field">
           <label>Type</label>
-          <select class="select" name="type" id="mat-type-select" ${matType === 'Uploaded File' ? 'disabled' : ''}>
-            ${['Link / Web', 'Note / Markdown', 'App / Tool', 'Book / Reader', 'Podcast / Audio', 'Video', ...(matType === 'Uploaded File' ? ['Uploaded File'] : [])]
+          <select class="select" name="type" ${matType === 'Uploaded File' ? 'disabled' : ''}>
+            ${['Note / Markdown', 'Study Guide', ...(matType === 'Uploaded File' ? ['Uploaded File'] : [])]
               .map((t) => `<option value="${t}" ${matType === t ? 'selected' : ''}>${t}</option>`)
               .join('')}
           </select>
@@ -2013,73 +2671,51 @@ function openMaterialFormModal(existing = null, defaultType = 'Link / Web') {
           </select>
         </div>
       </div>
-      <div class="field" id="mat-url-field" style="${matType === 'Note / Markdown' || matType === 'Uploaded File' ? 'display:none;' : ''}">
-        <label>URL (https://...)</label>
-        <input type="url" class="input" name="url" value="${escapeHtml(existing?.url || '')}" placeholder="https://..." />
-      </div>
-      <div class="field">
-        <label>Focus Tags (comma separated)</label>
-        <input type="text" class="input" name="tags" value="${escapeHtml((existing?.tags || ['Everyday']).join(', '))}" />
-      </div>
-      <div class="field">
-        <label>Short Description / Notes</label>
-        <input type="text" class="input" name="notes" value="${escapeHtml(existing?.notes || '')}" placeholder="Why this resource is useful or when to use it" />
-      </div>
-      <div class="field" id="mat-content-field" style="${matType === 'Note / Markdown' ? '' : 'display:none;'}">
-        <label>Markdown Content</label>
-        <textarea class="textarea" name="content" rows="9" placeholder="# Topic&#10;- Key phrases...">${escapeHtml(existing?.content || '')}</textarea>
-      </div>
+      <div class="field"><label>Tags (comma separated)</label><input type="text" class="input" name="tags" value="${escapeHtml((existing?.tags || ['Everyday']).join(', '))}" /></div>
+      <div class="field"><label>Short Summary</label><input type="text" class="input" name="notes" value="${escapeHtml(existing?.notes || '')}" /></div>
+      ${
+        matType !== 'Uploaded File'
+          ? `<div class="field"><label>Markdown Content</label><textarea class="textarea" name="content" rows="10" placeholder="# Study Note&#10;- ...">${escapeHtml(existing?.content || '')}</textarea></div>`
+          : ''
+      }
       <div class="modal-footer">
         <button type="button" class="btn" id="cancel-modal-btn">Cancel</button>
         <button type="submit" class="btn btn-primary">${isEdit ? 'Save Changes' : 'Save to Vault'}</button>
       </div>
     </form>
   `,
-    { wide: matType === 'Note / Markdown' }
+    { wide: true }
   );
 
   document.getElementById('close-modal-btn')?.addEventListener('click', closeModal);
   document.getElementById('cancel-modal-btn')?.addEventListener('click', closeModal);
-
-  document.getElementById('mat-type-select')?.addEventListener('change', (e) => {
-    const val = e.target.value;
-    document.getElementById('mat-url-field').style.display = val === 'Note / Markdown' ? 'none' : '';
-    document.getElementById('mat-content-field').style.display = val === 'Note / Markdown' ? '' : 'none';
-  });
-
   document.getElementById('material-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
     const chosenType = matType === 'Uploaded File' ? 'Uploaded File' : String(fd.get('type'));
-    const tags = String(fd.get('tags') || '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-
+    const tags = String(fd.get('tags') || '').split(',').map((s) => s.trim()).filter(Boolean);
     if (isEdit) {
       existing.title = String(fd.get('title')).trim();
       existing.type = chosenType;
       existing.phaseId = fd.get('phaseId');
-      existing.url = String(fd.get('url') || '').trim();
       existing.tags = tags;
       existing.notes = String(fd.get('notes') || '').trim();
-      existing.content = String(fd.get('content') || '');
+      if (matType !== 'Uploaded File') existing.content = String(fd.get('content') || '');
     } else {
       state.materials.unshift({
         id: uid('mat'),
         title: String(fd.get('title')).trim(),
         type: chosenType,
         phaseId: fd.get('phaseId'),
-        url: String(fd.get('url') || '').trim(),
         tags,
         favorite: false,
         notes: String(fd.get('notes') || '').trim(),
         content: String(fd.get('content') || ''),
         fileId: null,
+        storagePath: null,
         createdAt: new Date().toISOString(),
       });
     }
-
     await persist();
     closeModal();
     showToast(isEdit ? 'Material updated.' : 'Saved to Materials Vault!', 'success');
@@ -2091,16 +2727,16 @@ async function openMaterialPreviewModal(matId) {
   const m = state.materials.find((item) => item.id === matId);
   if (!m) return;
 
-  if (m.type === 'Note / Markdown') {
+  if (m.type !== 'Uploaded File') {
     openModal(
       `
       <div class="modal-head">
         <div>
           <h3>${escapeHtml(m.title)}</h3>
-          <div style="font-size:12px;color:var(--ink-muted);">${escapeHtml(m.notes || 'Markdown Note')}</div>
+          <div style="font-size:12px;color:var(--ink-muted);">${escapeHtml(m.notes || m.type)}</div>
         </div>
         <div style="display:flex;gap:6px;">
-          <button class="btn btn-sm" id="preview-edit-note-btn">Edit Note</button>
+          <button class="btn btn-sm" id="preview-edit-note-btn">Edit</button>
           <button class="icon-btn" id="close-modal-btn">✕</button>
         </div>
       </div>
@@ -2109,59 +2745,71 @@ async function openMaterialPreviewModal(matId) {
       { wide: true }
     );
     document.getElementById('close-modal-btn')?.addEventListener('click', closeModal);
-    document.getElementById('preview-edit-note-btn')?.addEventListener('click', () => {
-      closeModal();
-      openMaterialFormModal(m);
-    });
+    document.getElementById('preview-edit-note-btn')?.addEventListener('click', () => { closeModal(); openMaterialFormModal(m); });
     return;
   }
 
-  if (m.type === 'Uploaded File' && m.fileId) {
-    const record = await getFileRecord(m.fileId);
-    if (!record || !record.blob) {
-      showToast('File binary not found locally. If synced to GitHub, click Pull in GitHub Sync.', 'error');
+  let record = m.fileId ? await getFileRecord(m.fileId) : null;
+  if ((!record || !record.blob) && m.storagePath && cloudUser) {
+    try {
+      showToast('Downloading file from private Supabase Storage...');
+      const blob = await downloadFileFromSupabaseStorage(m.storagePath);
+      record = await saveFileRecord({
+        id: m.fileId || uid('file'),
+        name: m.fileName || m.title,
+        mimeType: m.fileMime || blob.type,
+        size: blob.size,
+        blob,
+      });
+    } catch (err) {
+      showToast(`Could not download from Supabase Storage: ${err.message}`, 'error');
       return;
     }
-
-    const url = URL.createObjectURL(record.blob);
-    activePreviewObjectUrl = url;
-    const mime = record.mimeType || '';
-    const nameLower = (record.name || '').toLowerCase();
-
-    let bodyHtml = '';
-    if (mime.includes('pdf') || nameLower.endsWith('.pdf')) {
-      bodyHtml = `<iframe class="preview-frame" src="${url}" title="${escapeHtml(m.title)}"></iframe>`;
-    } else if (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg)$/.test(nameLower)) {
-      bodyHtml = `<img class="preview-img" src="${url}" alt="${escapeHtml(m.title)}" />`;
-    } else if (mime.startsWith('audio/') || /\.(mp3|m4a|wav|ogg|aac)$/.test(nameLower)) {
-      bodyHtml = `<div class="card" style="text-align:center;padding:30px;"><audio controls src="${url}" style="width:100%;max-width:520px;"></audio></div>`;
-    } else if (mime.startsWith('text/') || /\.(md|txt|csv|json)$/.test(nameLower)) {
-      const txt = await record.blob.text();
-      bodyHtml = nameLower.endsWith('.md')
-        ? `<div class="md-prose card">${renderMarkdown(txt)}</div>`
-        : `<pre style="background:var(--bg-subtle);padding:14px;border-radius:var(--radius-sm);overflow:auto;max-height:60vh;font-family:var(--font-mono);font-size:12.5px;">${escapeHtml(txt)}</pre>`;
-    } else {
-      bodyHtml = `<div class="empty-state">Preview is not supported for <strong>${escapeHtml(record.name)}</strong> (${formatBytes(record.size)}). Use the Download button above to open it locally.</div>`;
-    }
-
-    openModal(
-      `
-      <div class="modal-head">
-        <div>
-          <h3>${escapeHtml(m.title)}</h3>
-          <div style="font-size:12px;color:var(--ink-muted);">${escapeHtml(record.name)} · ${formatBytes(record.size)}</div>
-        </div>
-        <div style="display:flex;gap:6px;">
-          <a class="btn btn-sm btn-primary" href="${url}" download="${escapeHtml(record.name)}">Download ↓</a>
-          <button class="icon-btn" id="close-modal-btn">✕</button>
-        </div>
-      </div>
-      ${bodyHtml}
-    `,
-      { wide: true }
-    );
-    document.getElementById('close-modal-btn')?.addEventListener('click', closeModal);
   }
+
+  if (!record || !record.blob) {
+    showToast('File binary not found locally. Sign in to Supabase Cloud if it was uploaded on another device.', 'error');
+    return;
+  }
+
+  const url = URL.createObjectURL(record.blob);
+  activePreviewObjectUrl = url;
+  const mime = record.mimeType || '';
+  const nameLower = (record.name || '').toLowerCase();
+
+  let bodyHtml = '';
+  if (mime.includes('pdf') || nameLower.endsWith('.pdf')) {
+    bodyHtml = `<iframe class="preview-frame" src="${url}" title="${escapeHtml(m.title)}"></iframe>`;
+  } else if (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg)$/.test(nameLower)) {
+    bodyHtml = `<img class="preview-img" src="${url}" alt="${escapeHtml(m.title)}" />`;
+  } else if (mime.startsWith('audio/') || /\.(mp3|m4a|wav|ogg|aac)$/.test(nameLower)) {
+    bodyHtml = `<div class="card" style="text-align:center;padding:30px;"><audio controls src="${url}" style="width:100%;max-width:520px;"></audio></div>`;
+  } else if (mime.startsWith('text/') || /\.(md|txt|csv|json)$/.test(nameLower)) {
+    const txt = await record.blob.text();
+    bodyHtml = nameLower.endsWith('.md')
+      ? `<div class="md-prose card">${renderMarkdown(txt)}</div>`
+      : `<pre style="background:var(--bg-subtle);padding:14px;border-radius:var(--radius-sm);overflow:auto;max-height:60vh;font-family:var(--font-mono);font-size:12.5px;">${escapeHtml(txt)}</pre>`;
+  } else {
+    bodyHtml = `<div class="empty-state">Preview unavailable for <strong>${escapeHtml(record.name)}</strong> (${formatBytes(record.size)}). Use Download above.</div>`;
+  }
+
+  openModal(
+    `
+    <div class="modal-head">
+      <div>
+        <h3>${escapeHtml(m.title)}</h3>
+        <div style="font-size:12px;color:var(--ink-muted);">${escapeHtml(record.name)} · ${formatBytes(record.size)}</div>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <a class="btn btn-sm btn-primary" href="${url}" download="${escapeHtml(record.name)}">Download ↓</a>
+        <button class="icon-btn" id="close-modal-btn">✕</button>
+      </div>
+    </div>
+    ${bodyHtml}
+  `,
+    { wide: true }
+  );
+  document.getElementById('close-modal-btn')?.addEventListener('click', closeModal);
 }
 
 function openVocabFormModal(existing = null) {
@@ -2173,32 +2821,18 @@ function openVocabFormModal(existing = null) {
     </div>
     <form class="form-grid" id="vocab-form">
       <div class="form-row-2">
-        <div class="field">
-          <label>Simplified Hanzi</label>
-          <input type="text" class="input" name="hanzi" value="${escapeHtml(existing?.hanzi || '')}" placeholder="e.g., 方案" required />
-        </div>
-        <div class="field">
-          <label>Pinyin</label>
-          <input type="text" class="input" name="pinyin" value="${escapeHtml(existing?.pinyin || '')}" placeholder="e.g., fāng'àn" required />
-        </div>
+        <div class="field"><label>Simplified Hanzi</label><input type="text" class="input" name="hanzi" value="${escapeHtml(existing?.hanzi || '')}" required /></div>
+        <div class="field"><label>Pinyin</label><input type="text" class="input" name="pinyin" value="${escapeHtml(existing?.pinyin || '')}" required /></div>
       </div>
       <div class="form-row-2">
-        <div class="field">
-          <label>English Meaning</label>
-          <input type="text" class="input" name="meaning" value="${escapeHtml(existing?.meaning || '')}" placeholder="Plan / Proposal" required />
-        </div>
-        <div class="field">
-          <label>Tone Pattern (optional)</label>
-          <input type="text" class="input" name="tones" value="${escapeHtml(existing?.tones || '')}" placeholder="e.g., 1+4" />
-        </div>
+        <div class="field"><label>English Meaning</label><input type="text" class="input" name="meaning" value="${escapeHtml(existing?.meaning || '')}" required /></div>
+        <div class="field"><label>Tone Pattern</label><input type="text" class="input" name="tones" value="${escapeHtml(existing?.tones || '')}" placeholder="e.g., 1+4" /></div>
       </div>
       <div class="form-row-2">
         <div class="field">
           <label>Category</label>
           <select class="select" name="category">
-            ${['Everyday', 'Travel', 'Work', 'Business/Tech']
-              .map((c) => `<option value="${c}" ${(existing?.category || 'Everyday') === c ? 'selected' : ''}>${c}</option>`)
-              .join('')}
+            ${['Everyday', 'Travel', 'Work', 'Business/Tech'].map((c) => `<option value="${c}" ${(existing?.category || 'Everyday') === c ? 'selected' : ''}>${c}</option>`).join('')}
           </select>
         </div>
         <div class="field">
@@ -2208,21 +2842,14 @@ function openVocabFormModal(existing = null) {
           </select>
         </div>
       </div>
-      <div class="field">
-        <label>Example Sentence (Hanzi)</label>
-        <input type="text" class="input" name="example" value="${escapeHtml(existing?.example || '')}" placeholder="这个技术方案非常清晰。" />
-      </div>
-      <div class="field">
-        <label>Example Translation (English)</label>
-        <input type="text" class="input" name="exampleEn" value="${escapeHtml(existing?.exampleEn || '')}" placeholder="This technical proposal is very clear." />
-      </div>
+      <div class="field"><label>Example Sentence (Hanzi)</label><input type="text" class="input" name="example" value="${escapeHtml(existing?.example || '')}" /></div>
+      <div class="field"><label>Example Translation (English)</label><input type="text" class="input" name="exampleEn" value="${escapeHtml(existing?.exampleEn || '')}" /></div>
       <div class="modal-footer">
         <button type="button" class="btn" id="cancel-modal-btn">Cancel</button>
         <button type="submit" class="btn btn-primary">${isEdit ? 'Save Word' : 'Add to Bank'}</button>
       </div>
     </form>
   `);
-
   document.getElementById('close-modal-btn')?.addEventListener('click', closeModal);
   document.getElementById('cancel-modal-btn')?.addEventListener('click', closeModal);
   document.getElementById('vocab-form')?.addEventListener('submit', async (e) => {
@@ -2259,233 +2886,15 @@ function openVocabFormModal(existing = null) {
   });
 }
 
-// ---------- GitHub Sync Modal ----------
-
-function openGitHubSyncModal() {
-  const cfg = loadSyncConfig();
-  const configured = isSyncConfigured(cfg);
-
-  openModal(
-    `
-    <div class="modal-head">
-      <h3>GitHub Repository Sync</h3>
-      <button class="icon-btn" id="close-modal-btn">✕</button>
-    </div>
-
-    <div class="callout" style="margin-bottom:14px;">
-      <strong>Sync across laptop, phone &amp; work devices using GitHub as your backend.</strong><br/>
-      Your lessons, notes, streak, vocabulary, and uploaded files (≤ 12 MB/file) sync into <code>data/progress.json</code> and <code>data/materials/</code> inside <em>any</em> public or <strong>private</strong> GitHub repo.<br/>
-      <strong>Privacy tip:</strong> Create a separate private repo (e.g. <code>mandarin-mastery-data</code>) and a Fine-Grained Personal Access Token with <code>Contents: Read and write</code> scoped only to that repo. Your token stays strictly inside this browser's localStorage and is never uploaded.
-    </div>
-
-    <form class="form-grid" id="github-sync-form">
-      <div class="form-row-2">
-        <div class="field">
-          <label>GitHub Username / Owner</label>
-          <input type="text" class="input" name="owner" value="${escapeHtml(cfg.owner)}" placeholder="e.g., yoshuap" required />
-        </div>
-        <div class="field">
-          <label>Repository Name (Public or Private)</label>
-          <input type="text" class="input" name="repo" value="${escapeHtml(cfg.repo)}" placeholder="e.g., mandarin-mastery-data" required />
-        </div>
-      </div>
-
-      <div class="form-row-2">
-        <div class="field">
-          <label>Branch</label>
-          <input type="text" class="input" name="branch" value="${escapeHtml(cfg.branch || 'main')}" required />
-        </div>
-        <div class="field">
-          <label>Progress File Path</label>
-          <input type="text" class="input" name="dataPath" value="${escapeHtml(cfg.dataPath || 'data/progress.json')}" required />
-        </div>
-      </div>
-
-      <div class="field">
-        <label>Fine-Grained Personal Access Token (Contents: Read &amp; Write)</label>
-        <input type="password" class="input" name="token" value="${escapeHtml(cfg.token)}" placeholder="github_pat_..." required />
-        <span class="field-hint">Stored locally in this browser only — never pushed to GitHub or exported in backups.</span>
-      </div>
-
-      <label class="checklist-item" style="margin-top:2px;">
-        <input type="checkbox" name="autoSync" ${cfg.autoSync ? 'checked' : ''} />
-        <span>Auto-push changes to GitHub after edits (4-second debounce)</span>
-      </label>
-
-      <div id="sync-status-box" style="font-size:12.5px;color:var(--ink-secondary);padding:8px 10px;background:var(--bg-subtle);border-radius:var(--radius-sm);">
-        ${
-          cfg.lastSyncAt
-            ? `Last ${escapeHtml(cfg.lastSyncDirection || 'sync')}: <strong>${new Date(cfg.lastSyncAt).toLocaleString()}</strong>`
-            : 'Not synced yet. Save &amp; Test Connection, then click Push to GitHub.'
-        }
-      </div>
-
-      <div class="modal-footer" style="justify-content:space-between;flex-wrap:wrap;">
-        <div style="display:flex;gap:6px;">
-          <button type="button" class="btn btn-sm" id="sync-test-btn">Test Connection</button>
-          ${configured ? `<button type="button" class="btn btn-sm btn-danger" id="sync-disconnect-btn">Disconnect</button>` : ''}
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="submit" class="btn btn-sm">Save Config</button>
-          <button type="button" class="btn btn-sm" id="sync-pull-btn">Pull ↓</button>
-          <button type="button" class="btn btn-sm btn-primary" id="sync-push-btn">Push ↑</button>
-        </div>
-      </div>
-    </form>
-  `,
-    { wide: true }
-  );
-
-  const readFormCfg = () => {
-    const form = document.getElementById('github-sync-form');
-    const fd = new FormData(form);
-    const current = loadSyncConfig();
-    return saveSyncConfig({
-      ...current,
-      owner: String(fd.get('owner') || '').trim(),
-      repo: String(fd.get('repo') || '').trim(),
-      branch: String(fd.get('branch') || 'main').trim() || 'main',
-      dataPath: String(fd.get('dataPath') || 'data/progress.json').trim() || 'data/progress.json',
-      token: String(fd.get('token') || '').trim(),
-      autoSync: Boolean(fd.get('autoSync')),
-    });
-  };
-
-  document.getElementById('close-modal-btn')?.addEventListener('click', closeModal);
-
-  document.getElementById('github-sync-form')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    readFormCfg();
-    updateSyncIndicators();
-    showToast('GitHub Sync settings saved!', 'success');
-  });
-
-  document.getElementById('sync-test-btn')?.addEventListener('click', async () => {
-    const box = document.getElementById('sync-status-box');
-    try {
-      const c = readFormCfg();
-      if (box) box.textContent = 'Testing GitHub API connection...';
-      const info = await testGitHubConnection(c);
-      updateSyncIndicators();
-      if (box) {
-        box.innerHTML = `Connected to <strong>${escapeHtml(info.fullName)}</strong> (${info.isPrivate ? 'Private' : 'Public'} repo · branch <code>${escapeHtml(info.defaultBranch)}</code>) ✓`;
-      }
-      showToast(`Connected to ${info.fullName}!`, 'success');
-    } catch (err) {
-      if (box) box.textContent = `Connection failed: ${err.message}`;
-      showToast(`GitHub connection failed: ${err.message}`, 'error');
-    }
-  });
-
-  document.getElementById('sync-push-btn')?.addEventListener('click', async () => {
-    readFormCfg();
-    await runGitHubPush({ silent: false });
-    const box = document.getElementById('sync-status-box');
-    const latest = loadSyncConfig();
-    if (box && latest.lastSyncAt) {
-      box.innerHTML = `Pushed successfully at <strong>${new Date(latest.lastSyncAt).toLocaleString()}</strong> ✓`;
-    }
-  });
-
-  document.getElementById('sync-pull-btn')?.addEventListener('click', async () => {
-    readFormCfg();
-    await runGitHubPull();
-    closeModal();
-  });
-
-  document.getElementById('sync-disconnect-btn')?.addEventListener('click', () => {
-    saveSyncConfig({
-      owner: '',
-      repo: '',
-      branch: 'main',
-      dataPath: 'data/progress.json',
-      materialsDir: 'data/materials',
-      token: '',
-      autoSync: false,
-      lastSyncAt: null,
-      lastSyncDirection: null,
-    });
-    updateSyncIndicators();
-    closeModal();
-    showToast('Disconnected GitHub Sync. Local data stays safe in IndexedDB.');
-  });
-}
-
-async function runGitHubPush({ silent = false } = {}) {
-  const cfg = loadSyncConfig();
-  if (!isSyncConfigured(cfg)) {
-    if (!silent) showToast('Configure GitHub owner, repo, and token first.', 'error');
-    return;
-  }
-  if (isSyncing) return;
-  isSyncing = true;
-  updateSyncIndicators();
-
-  try {
-    const files = await listAllFileRecords();
-    const res = await pushStateToGitHub(state, files, cfg);
-    if (!silent) {
-      const fileNote = res.syncedFiles.length ? ` (+${res.syncedFiles.length} uploaded files)` : '';
-      const skipNote = res.skippedFiles.length ? ` · Skipped: ${res.skippedFiles.join(', ')}` : '';
-      showToast(`Synced to GitHub${fileNote}!${skipNote}`, 'success');
-    }
-  } catch (err) {
-    showToast(`GitHub push failed: ${err.message}`, 'error');
-  } finally {
-    isSyncing = false;
-    updateSyncIndicators();
-  }
-}
-
-async function runGitHubPull() {
-  const cfg = loadSyncConfig();
-  if (!isSyncConfigured(cfg)) {
-    showToast('Configure GitHub owner, repo, and token first.', 'error');
-    return;
-  }
-  if (isSyncing) return;
-  isSyncing = true;
-  updateSyncIndicators();
-
-  try {
-    const localFiles = await listAllFileRecords();
-    const map = new Map(localFiles.map((f) => [f.id, f]));
-    const res = await pullStateFromGitHub(map, cfg);
-
-    for (const fileRec of res.downloadedFiles) {
-      await saveFileRecord(fileRec);
-    }
-
-    state = res.state;
-    await saveAppState(state);
-    applyTheme(state.profile?.theme || 'light');
-    updateSidebarCounters();
-    renderCurrentView();
-    const dlMsg = res.downloadedFiles.length ? ` (+${res.downloadedFiles.length} material files)` : '';
-    showToast(`Pulled latest progress from GitHub${dlMsg}!`, 'success');
-  } catch (err) {
-    showToast(`GitHub pull failed: ${err.message}`, 'error');
-  } finally {
-    isSyncing = false;
-    updateSyncIndicators();
-  }
-}
-
-// ---------- Settings & Local Backup Modal ----------
-
 function openSettingsModal() {
   openModal(`
     <div class="modal-head">
-      <h3>Settings &amp; Local Backup</h3>
+      <h3>Settings &amp; Offline Backup</h3>
       <button class="icon-btn" id="close-modal-btn">✕</button>
     </div>
-
     <form class="form-grid" id="settings-form">
       <div class="form-row-2">
-        <div class="field">
-          <label>Daily Study Goal (minutes)</label>
-          <input type="number" class="input" name="dailyGoalMin" min="5" max="240" value="${state.profile.dailyGoalMin || 30}" />
-        </div>
+        <div class="field"><label>Daily Study Goal (minutes)</label><input type="number" class="input" name="dailyGoalMin" min="5" max="240" value="${state.profile.dailyGoalMin || 30}" /></div>
         <div class="field">
           <label>Active Learning Phase</label>
           <select class="select" name="activePhaseId">
@@ -2493,25 +2902,21 @@ function openSettingsModal() {
           </select>
         </div>
       </div>
-
-      <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:6px;">
-        <button type="submit" class="btn btn-primary">Save Preferences</button>
-      </div>
+      <div><button type="submit" class="btn btn-primary">Save Preferences</button></div>
     </form>
 
     <div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:10px;">
-      <div style="font-size:12.5px;font-weight:700;text-transform:uppercase;color:var(--ink-muted);">Data Portability (Offline JSON Snapshot)</div>
+      <div style="font-size:12.5px;font-weight:700;text-transform:uppercase;color:var(--ink-muted);">Offline JSON Snapshot</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-sm" id="export-json-btn">Export JSON Backup ↓</button>
-        <button class="btn btn-sm" id="import-json-btn">Import JSON Backup ↑</button>
+        <button class="btn btn-sm" id="export-json-btn">Export JSON ↓</button>
+        <button class="btn btn-sm" id="import-json-btn">Import JSON ↑</button>
         <input type="file" id="import-json-input" accept="application/json" class="hidden" />
-        <button class="btn btn-sm btn-danger" id="reset-all-btn" style="margin-left:auto;">Reset Starter Data</button>
+        <button class="btn btn-sm btn-danger" id="reset-all-btn" style="margin-left:auto;">Reset Starter Curriculum</button>
       </div>
     </div>
   `);
 
   document.getElementById('close-modal-btn')?.addEventListener('click', closeModal);
-
   document.getElementById('settings-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -2526,9 +2931,8 @@ function openSettingsModal() {
   });
 
   document.getElementById('export-json-btn')?.addEventListener('click', () => {
-    const payload = JSON.stringify({ schemaVersion: 1, exportedAt: new Date().toISOString(), state }, null, 2);
+    const payload = JSON.stringify({ schemaVersion: 3, exportedAt: new Date().toISOString(), state }, null, 2);
     downloadBlob(new Blob([payload], { type: 'application/json' }), `hanzipath-backup-${todayIso()}.json`);
-    showToast('Downloaded JSON backup!', 'success');
   });
 
   const importInput = document.getElementById('import-json-input');
@@ -2541,10 +2945,11 @@ function openSettingsModal() {
       const nextState = parsed.state || parsed;
       if (!nextState.phases || !nextState.lessons) throw new Error('Invalid backup file.');
       state = nextState;
+      migrateStateIfNeeded(state);
       await persist();
       applyTheme(state.profile?.theme || 'light');
       closeModal();
-      showToast('Backup restored successfully!', 'success');
+      showToast('Backup restored!', 'success');
       renderCurrentView();
     } catch (err) {
       showToast(`Import failed: ${err.message}`, 'error');
@@ -2552,14 +2957,14 @@ function openSettingsModal() {
   });
 
   document.getElementById('reset-all-btn')?.addEventListener('click', async () => {
-    if (!confirm('Reset all local progress, custom lessons, and uploaded files back to the starter curriculum?')) return;
+    if (!confirm('Reset local progress back to the fresh self-contained curriculum?')) return;
     await clearAllStorage();
     state = createInitialState();
-    await persist({ triggerAutoSync: false });
+    await persist({ syncCloud: Boolean(cloudUser) });
     applyTheme(state.profile.theme);
     resetTimerToSegment(-1);
     closeModal();
-    showToast('Reset back to starter curriculum.');
+    showToast('Reset to self-contained starter curriculum.');
     renderCurrentView();
   });
 }
@@ -2575,25 +2980,51 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// ---------- Non-Destructive Curriculum v3 Migration (Removes External Links, Preserves User Progress) ----------
+
 function migrateStateIfNeeded(saved) {
   if (!saved || (saved.curriculumVersion || 1) >= CURRICULUM_VERSION) {
     return false;
   }
-  const seedLessonMap = new Map(INITIAL_LESSONS.map((l) => [l.id, l]));
-  for (const lesson of saved.lessons || []) {
-    const fresh = seedLessonMap.get(lesson.id);
-    if (!fresh) continue;
-    // Upgrade default lesson guides & attach inline audio vocab/tone bars without touching user notes or status
-    if (fresh.guide && !(lesson.guide || '').includes('](https://')) {
-      lesson.guide = fresh.guide;
-    }
-    if (fresh.vocabIds && !lesson.vocabIds) {
-      lesson.vocabIds = [...fresh.vocabIds];
-    }
-    if (fresh.showToneQuickBar && !lesson.showToneQuickBar) {
-      lesson.showToneQuickBar = true;
-    }
+
+  // Upgrade phase descriptions & checklists cleanly while keeping checked status if IDs match
+  const oldCheckMap = new Map();
+  for (const ph of saved.phases || []) {
+    for (const c of ph.exitChecklist || []) oldCheckMap.set(c.id, Boolean(c.done));
   }
+  saved.phases = structuredClone(PHASES).map((ph) => ({
+    ...ph,
+    exitChecklist: ph.exitChecklist.map((c) => ({ ...c, done: oldCheckMap.get(c.id) || false })),
+  }));
+
+  // Preserve user notes/status on default lessons while upgrading guides & built-in launchers; keep custom lessons
+  const oldLessonMap = new Map((saved.lessons || []).map((l) => [l.id, l]));
+  const seedIds = new Set(INITIAL_LESSONS.map((l) => l.id));
+  const migratedSeedLessons = structuredClone(INITIAL_LESSONS).map((fresh) => {
+    const prev = oldLessonMap.get(fresh.id);
+    if (!prev) return fresh;
+    return {
+      ...fresh,
+      status: prev.status || fresh.status,
+      completedAt: prev.completedAt || null,
+      userNotes: prev.userNotes || '',
+    };
+  });
+  const customLessons = (saved.lessons || []).filter((l) => !seedIds.has(l.id) && !l.id.startsWith('les-p'));
+  saved.lessons = [...migratedSeedLessons, ...customLessons];
+
+  // Replace legacy external-link starter materials with 100% built-in Study Handbooks, preserving user custom notes & uploaded files
+  const userCustomMaterials = (saved.materials || []).filter(
+    (m) => m.type === 'Uploaded File' || (!m.id.startsWith('mat-') && !m.url)
+  );
+  saved.materials = [...structuredClone(INITIAL_MATERIALS), ...userCustomMaterials];
+
+  // Append newly added Phase 4-6 starter vocab words without overwriting user mastery
+  const existingVocabIds = new Set((saved.vocab || []).map((v) => v.id));
+  for (const v of INITIAL_VOCAB) {
+    if (!existingVocabIds.has(v.id)) saved.vocab.push(structuredClone(v));
+  }
+
   saved.curriculumVersion = CURRICULUM_VERSION;
   return true;
 }
@@ -2617,32 +3048,29 @@ async function init() {
   applyTheme(state.profile.theme || 'light');
   resetTimerToSegment(-1);
   updateSidebarCounters();
-  updateSyncIndicators();
+  updateCloudIndicators();
 
   // Sidebar navigation
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.addEventListener('click', () => navigate(btn.dataset.view));
   });
 
-  // Mobile sidebar toggle
   document.getElementById('mobile-menu-btn')?.addEventListener('click', () => {
     document.getElementById('sidebar')?.classList.toggle('open');
     document.getElementById('sidebar-backdrop')?.classList.toggle('open');
   });
   document.getElementById('sidebar-backdrop')?.addEventListener('click', closeMobileSidebar);
 
-  // Footer controls
-  document.getElementById('sidebar-sync-card')?.addEventListener('click', openGitHubSyncModal);
-  document.getElementById('mobile-sync-btn')?.addEventListener('click', openGitHubSyncModal);
+  document.getElementById('sidebar-sync-card')?.addEventListener('click', openCloudModal);
+  document.getElementById('mobile-sync-btn')?.addEventListener('click', openCloudModal);
   document.getElementById('open-settings-btn')?.addEventListener('click', openSettingsModal);
 
   document.getElementById('theme-toggle-btn')?.addEventListener('click', async () => {
     state.profile.theme = state.profile.theme === 'dark' ? 'light' : 'dark';
     applyTheme(state.profile.theme);
-    await persist({ triggerAutoSync: false });
+    await persist();
   });
 
-  // Overlay click-outside close
   document.getElementById('drawer-overlay')?.addEventListener('click', (e) => {
     if (e.target.id === 'drawer-overlay') closeLessonDrawer();
   });
@@ -2650,24 +3078,20 @@ async function init() {
     if (e.target.id === 'modal-overlay') closeModal();
   });
 
-  // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (!document.getElementById('modal-overlay').classList.contains('hidden')) closeModal();
       else if (!document.getElementById('drawer-overlay').classList.contains('hidden')) closeLessonDrawer();
     }
-
-    // Flashcard hotkeys (ignore when typing in an input)
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    if (currentView === 'vocab' && vocabSubtab === 'flashcards') {
+    if (currentView === 'vocab' && practiceSubtab === 'flashcards') {
       if (e.code === 'Space') {
         e.preventDefault();
-        const deck = getFlashcardDeck();
-        const card = deck[fcIndex];
+        const card = getFlashcardDeck()[fcIndex];
         fcFlipped = !fcFlipped;
         if (fcFlipped && card) speakMandarin(card.hanzi);
-        const sub = document.getElementById('vocab-subview');
+        const sub = document.getElementById('practice-subview');
         if (sub) renderFlashcardStudio(sub);
       } else if (fcFlipped && ['1', '2', '3'].includes(e.key)) {
         rateCurrentFlashcard(Number(e.key) - 1);
@@ -2676,12 +3100,18 @@ async function init() {
   });
 
   renderCurrentView();
+
+  // Check if user already has an active Supabase session (non-blocking for instant offline startup)
+  getSessionUser().then((user) => {
+    if (user) connectCloudSession(user, { showWelcome: false });
+  });
+  onAuthChange((user) => {
+    if (!user && cloudUser) connectCloudSession(null);
+  });
 }
 
 init().catch((err) => {
   console.error('Failed to initialize HanziPath:', err);
   const main = document.getElementById('main-content');
-  if (main) {
-    main.innerHTML = `<div class="empty-state">Failed to start HanziPath: ${escapeHtml(err.message)}</div>`;
-  }
+  if (main) main.innerHTML = `<div class="empty-state">Failed to start HanziPath: ${escapeHtml(err.message)}</div>`;
 });

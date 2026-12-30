@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HanziPath · 汉语之路 — Mandarin Lesson Tracker & Materials Vault</title>
-  <meta name="description" content="Personal Simplified Mandarin zero-to-expert lesson tracker, 30-minute study timer, vocabulary & tone lab, and GitHub-synced learning materials vault." />
+  <title>HanziPath · 汉语之路 — Self-Contained Mandarin Learning Platform</title>
+  <meta name="description" content="100% self-contained Simplified Mandarin learning platform with built-in Pinyin Chart, Ear Trainer, Graded Stories, Grammar Handbook, Character Explorer, Typing & Voice Studio, and Supabase Realtime sync." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23C83E2B'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23FAF8F4' font-size='36' font-family='PingFang SC, Noto Sans SC, sans-serif' font-weight='700'%3E%E6%B1%89%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./css/styles.css" />
 </head>
@@ -19,9 +19,9 @@
         <span class="seal-badge sm">汉</span>
         <span class="brand-name">HanziPath</span>
       </div>
-      <button class="btn btn-sm btn-ghost" id="mobile-sync-btn" title="GitHub Sync">
+      <button class="btn btn-sm btn-ghost" id="mobile-sync-btn" title="Supabase Cloud Sync">
         <span class="sync-dot" id="mobile-sync-dot"></span>
-        Sync
+        Cloud
       </button>
     </header>
 
@@ -46,15 +46,20 @@
             <span>Lessons &amp; Roadmap</span>
             <span class="nav-pill" id="nav-lessons-count">0/0</span>
           </button>
+          <button class="nav-item" data-view="stories">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            <span>Stories &amp; Grammar</span>
+            <span class="nav-pill" id="nav-stories-count">9</span>
+          </button>
+          <button class="nav-item" data-view="vocab">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8l6 6"/><path d="M4 14l6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="M22 22l-5-10-5 10"/><path d="M14 18h6"/></svg>
+            <span>Practice Studio</span>
+            <span class="nav-pill" id="nav-vocab-count">0</span>
+          </button>
           <button class="nav-item" data-view="vault">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
             <span>Materials Vault</span>
             <span class="nav-pill" id="nav-vault-count">0</span>
-          </button>
-          <button class="nav-item" data-view="vocab">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8l6 6"/><path d="M4 14l6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="M22 22l-5-10-5 10"/><path d="M14 18h6"/></svg>
-            <span>Vocab &amp; Tone Lab</span>
-            <span class="nav-pill" id="nav-vocab-count">0</span>
           </button>
           <button class="nav-item" data-view="schedule">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
@@ -67,9 +72,9 @@
         <div class="sync-card" id="sidebar-sync-card" role="button" tabindex="0">
           <div class="sync-card-head">
             <span class="sync-dot" id="sidebar-sync-dot"></span>
-            <span class="sync-card-title" id="sidebar-sync-title">GitHub Sync</span>
+            <span class="sync-card-title" id="sidebar-sync-title">Supabase Cloud</span>
           </div>
-          <div class="sync-card-sub" id="sidebar-sync-sub">Local browser vault · Connect repo</div>
+          <div class="sync-card-sub" id="sidebar-sync-sub">Sign in for realtime sync</div>
         </div>
 
         <div class="sidebar-actions">
@@ -86,7 +91,7 @@
 
     <!-- Main View Area -->
     <main class="main-content" id="main-content">
-      <div class="loading-state">Loading HanziPath workspace...</div>
+      <div class="loading-state">Loading HanziPath self-contained studio...</div>
     </main>
   </div>
 
