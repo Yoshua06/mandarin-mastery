@@ -9,6 +9,7 @@ const SUPABASE_CDN_ESM = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.4
 let clientPromise = null;
 let supabaseClient = null;
 let realtimeChannel = null;
+let realtimeDebounceTimer = null;
 let suppressRealtimeUntil = 0;
 
 export async function getSupabaseClient() {
@@ -200,7 +201,7 @@ function logToRow(userId, l) {
     user_id: userId,
     id: l.id,
     study_date: l.date,
-    minutes: Math.max(1, Number(l.minutes) || 30),
+    minutes: Math.min(1440, Math.max(1, Number(l.minutes) || 30)),
     phase_id: l.phaseId || 'phase-0',
     note: l.note || '',
     created_at: l.createdAt || new Date().toISOString(),
@@ -272,26 +273,30 @@ async function syncTableRows(sb, table, userId, rows) {
 
 export async function pushWorkspaceToSupabase(userId, state) {
   const sb = await getSupabaseClient();
-  suppressRealtimeUntil = Date.now() + 2500;
+  suppressRealtimeUntil = Date.now() + 3000;
 
-  const { error: wsErr } = await sb.from('user_workspaces').upsert(
-    {
-      user_id: userId,
-      profile: state.profile || {},
-      phases: state.phases || [],
-      curriculum_version: state.curriculumVersion || 3,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'user_id' }
-  );
-  if (wsErr) throw wsErr;
+  try {
+    const { error: wsErr } = await sb.from('user_workspaces').upsert(
+      {
+        user_id: userId,
+        profile: state.profile || {},
+        phases: state.phases || [],
+        curriculum_version: state.curriculumVersion || 3,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id' }
+    );
+    if (wsErr) throw wsErr;
 
-  await Promise.all([
-    syncTableRows(sb, 'lessons', userId, (state.lessons || []).map((l) => lessonToRow(userId, l))),
-    syncTableRows(sb, 'materials', userId, (state.materials || []).map((m) => materialToRow(userId, m))),
-    syncTableRows(sb, 'vocab_items', userId, (state.vocab || []).map((v) => vocabToRow(userId, v))),
-    syncTableRows(sb, 'study_logs', userId, (state.studyLogs || []).map((l) => logToRow(userId, l))),
-  ]);
+    await Promise.all([
+      syncTableRows(sb, 'lessons', userId, (state.lessons || []).map((l) => lessonToRow(userId, l))),
+      syncTableRows(sb, 'materials', userId, (state.materials || []).map((m) => materialToRow(userId, m))),
+      syncTableRows(sb, 'vocab_items', userId, (state.vocab || []).map((v) => vocabToRow(userId, v))),
+      syncTableRows(sb, 'study_logs', userId, (state.studyLogs || []).map((l) => logToRow(userId, l))),
+    ]);
+  } finally {
+    suppressRealtimeUntil = Date.now() + 2000;
+  }
 }
 
 // ---------- Private Supabase Storage Bucket Sync ----------
@@ -332,11 +337,11 @@ export async function subscribeRealtimeWorkspace(userId, onRemoteUpdate) {
   await unsubscribeRealtime();
   const sb = await getSupabaseClient();
 
-  let debounceTimer = null;
   const triggerRefresh = () => {
     if (Date.now() < suppressRealtimeUntil) return;
-    if (debounceTimer) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => {
+    if (realtimeDebounceTimer) clearTimeout(realtimeDebounceTimer);
+    realtimeDebounceTimer = setTimeout(() => {
+      realtimeDebounceTimer = null;
       onRemoteUpdate();
     }, 600);
   };
@@ -354,6 +359,10 @@ export async function subscribeRealtimeWorkspace(userId, onRemoteUpdate) {
 }
 
 export async function unsubscribeRealtime() {
+  if (realtimeDebounceTimer) {
+    clearTimeout(realtimeDebounceTimer);
+    realtimeDebounceTimer = null;
+  }
   if (!realtimeChannel) return;
   try {
     const sb = await getSupabaseClient();

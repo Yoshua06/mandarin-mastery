@@ -11,24 +11,34 @@ export function escapeHtml(str = '') {
 
 function renderInline(text) {
   let out = escapeHtml(text);
-  // Inline code
-  out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
-  // Bold
-  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  // Italic
-  out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+  // Extract inline code spans first so *, **, and []() inside code are never mangled
+  const codeSpans = [];
+  out = out.replace(/`([^`]+)`/g, (_, code) => {
+    const idx = codeSpans.length;
+    codeSpans.push(`<code>${code}</code>`);
+    return `\u0000CODE${idx}\u0000`;
+  });
+
   // Safe links (http/https only)
   out = out.replace(
     /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
     '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
   );
+  // Bold
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  // Italic
+  out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+  // Restore inline code spans
+  out = out.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeSpans[Number(idx)] || '');
   return out;
 }
 
 export function renderMarkdown(md = '', { interactiveChecks = false } = {}) {
   const lines = String(md).replace(/\r\n/g, '\n').split('\n');
   const html = [];
-  let inList = false;
+  let listType = null; // 'ul' | 'ol' | null
   let inCode = false;
   let inTable = false;
   let tableRows = [];
@@ -36,10 +46,17 @@ export function renderMarkdown(md = '', { interactiveChecks = false } = {}) {
   let checkIdx = 0;
 
   const closeList = () => {
-    if (inList) {
-      html.push('</ul>');
-      inList = false;
+    if (listType) {
+      html.push(listType === 'ol' ? '</ol>' : '</ul>');
+      listType = null;
     }
+  };
+
+  const ensureList = (type) => {
+    if (listType === type) return;
+    closeList();
+    html.push(type === 'ol' ? '<ol class="md-list md-ol">' : '<ul class="md-list">');
+    listType = type;
   };
 
   const closeTable = () => {
@@ -58,7 +75,7 @@ export function renderMarkdown(md = '', { interactiveChecks = false } = {}) {
     const bodyStart = rows.length > 1 && /^[\s|:-]+$/.test(rows[1]) ? 2 : 1;
     const bodyRows = rows.slice(bodyStart).map(parseCells);
     html.push(
-      `<div style="overflow-x:auto;margin:10px 0;"><table class="md-table"><thead><tr>${header
+      `<div class="md-table-wrap"><table class="md-table"><thead><tr>${header
         .map((c) => `<th>${renderInline(c)}</th>`)
         .join('')}</tr></thead><tbody>${bodyRows
         .map((cells) => `<tr>${cells.map((c) => `<td>${renderInline(c)}</td>`).join('')}</tr>`)
@@ -120,20 +137,19 @@ export function renderMarkdown(md = '', { interactiveChecks = false } = {}) {
       continue;
     }
 
-    // Bullet list or checklist
+    // Checklist item
     const checkMatch = trimmed.match(/^[-*]\s+\[([ xX])\]\s+(.+)$/);
     if (checkMatch) {
-      if (!inList) {
-        html.push('<ul class="md-list">');
-        inList = true;
-      }
+      ensureList('ul');
       const isChecked = checkMatch[1].toLowerCase() === 'x';
       const idx = checkIdx++;
       if (interactiveChecks) {
         html.push(
           `<li class="md-check ${isChecked ? 'is-done' : ''}">` +
-            `<input type="checkbox" class="md-check-input" data-check-index="${idx}" ${isChecked ? 'checked' : ''} />` +
-            `<span class="md-check-text">${renderInline(checkMatch[2])}</span>` +
+            `<label class="md-check-label">` +
+              `<input type="checkbox" class="md-check-input" data-check-index="${idx}" ${isChecked ? 'checked' : ''} />` +
+              `<span class="md-check-text">${renderInline(checkMatch[2])}</span>` +
+            `</label>` +
           `</li>`
         );
       } else {
@@ -147,13 +163,21 @@ export function renderMarkdown(md = '', { interactiveChecks = false } = {}) {
       continue;
     }
 
-    const ulMatch = trimmed.match(/^[-*]\s+(.+)$/);
+    // Unordered list (supports 2+ space nested sub-items)
+    const ulMatch = line.match(/^(\s*)[-*]\s+(.+)$/);
     if (ulMatch) {
-      if (!inList) {
-        html.push('<ul class="md-list">');
-        inList = true;
-      }
-      html.push(`<li>${renderInline(ulMatch[1])}</li>`);
+      ensureList('ul');
+      const isNested = ulMatch[1].length >= 2;
+      html.push(`<li${isNested ? ' class="md-sub-item"' : ''}>${renderInline(ulMatch[2])}</li>`);
+      continue;
+    }
+
+    // Ordered list
+    const olMatch = line.match(/^(\s*)\d+\.\s+(.+)$/);
+    if (olMatch) {
+      ensureList('ol');
+      const isNested = olMatch[1].length >= 2;
+      html.push(`<li${isNested ? ' class="md-sub-item"' : ''}>${renderInline(olMatch[2])}</li>`);
       continue;
     }
 
@@ -177,12 +201,38 @@ export function renderMarkdown(md = '', { interactiveChecks = false } = {}) {
   return html.join('\n');
 }
 
+export function countMarkdownCheckboxes(md = '') {
+  const lines = String(md).replace(/\r\n/g, '\n').split('\n');
+  let total = 0;
+  let done = 0;
+  let inCode = false;
+  for (const line of lines) {
+    if (line.trim().startsWith('```')) {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) continue;
+    const m = line.trim().match(/^[-*]\s+\[([ xX])\]\s+(.+)$/);
+    if (m) {
+      total++;
+      if (m[1].toLowerCase() === 'x') done++;
+    }
+  }
+  return { done, total };
+}
+
 export function toggleMarkdownCheckbox(md = '', targetIndex = 0) {
   let seen = 0;
+  let inCode = false;
   return String(md)
     .replace(/\r\n/g, '\n')
     .split('\n')
     .map((line) => {
+      if (line.trim().startsWith('```')) {
+        inCode = !inCode;
+        return line;
+      }
+      if (inCode) return line;
       const m = line.match(/^(\s*[-*]\s+\[)([ xX])(\]\s+.*)$/);
       if (!m) return line;
       if (seen++ === targetIndex) {

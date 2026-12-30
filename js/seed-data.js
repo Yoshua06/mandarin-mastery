@@ -133,7 +133,7 @@ export const PHASES = [
     ],
     exitChecklist: [
       { id: 'p4-c1', text: 'Read 人工智能产品如何真正落地 with Pinyin & English hidden', done: false },
-      { id: 'p4-c2', text: 'Master the Built-In Top 25 Business & Tech Chengyu Handbook', done: false },
+      { id: 'p4-c2', text: 'Master the Built-In Top 16 Business & Everyday Chengyu Handbook', done: false },
       { id: 'p4-c3', text: 'Write a 300-character product analysis in your Vault Notes', done: false },
     ],
   },
@@ -524,7 +524,7 @@ Over 80% of Simplified characters combine one **meaning component** + one **soun
     id: 'les-p4-2',
     phaseId: 'phase-4',
     order: 2,
-    title: 'Top 20 Everyday & Business Chengyu (成语) for Meetings',
+    title: 'Top 16 Everyday & Business Chengyu (成语) for Meetings',
     durationMin: 30,
     tags: ['Business/Tech', 'Everyday'],
     status: 'not_started',
@@ -533,7 +533,7 @@ Over 80% of Simplified characters combine one **meaning component** + one **soun
     vocabIds: ['v31', 'v32', 'v33', 'v34'],
     summary: 'Deploy concise 4-character idioms naturally in discussions without sounding stiff.',
     guide: `### Built-In Chengyu Mastery
-- [ ] Open the built-in **Top 20 Business & Everyday Chengyu Handbook** above.
+- [ ] Open the built-in **Top 16 High-ROI Business & Everyday Chengyu Handbook** above.
 - [ ] Pick 4 Chengyu relevant to your real job and write one original work sentence for each inside your Lesson Notes.`,
     userNotes: '',
     materialIds: ['mat-guide-chengyu'],
@@ -809,7 +809,7 @@ Over **80% of modern Chinese characters** are **phono-semantic compounds (形声
     notes: 'Four-character idioms you will actually hear in meetings, podcasts, and everyday conversations.',
     content: `# High-ROI Chengyu (成语) for Work & Life
 
-## Strategy, Efficiency & Quality
+## Strategy, Efficiency & Quality (10)
 - **事半功倍 (shìbàn-gōngbèi)** — Half the effort, double the result.
 - **一目了然 (yímù-liǎorán)** — Clear at a glance (great for dashboards & decks!).
 - **精益求精 (jīngyì-qiújīng)** — Constantly strive for perfection.
@@ -818,12 +818,16 @@ Over **80% of modern Chinese characters** are **phono-semantic compounds (形声
 - **行稳致远 (xíngwěn-zhìyuǎn)** — Go steady and travel far.
 - **知行合一 (zhīxíng-héyī)** — Unity of knowledge and action.
 - **实事求是 (shíshì-qiúshì)** — Seek truth from facts; be pragmatic.
+- **当务之急 (dāngwù-zhījí)** — The top priority / most urgent task right now.
+- **因地制宜 (yīndì-zhìyí)** — Adapt measures to local conditions (key for regional launches!).
 
-## Everyday Life
+## Everyday Life & Problem-Solving (6)
 - **顺其自然 (shùnqí-zìrán)** — Let nature take its course.
 - **半途而废 (bàntú-érfèi)** — Give up halfway.
 - **莫名其妙 (mòmíng-qímiào)** — Baffling / makes no sense.
-- **理所当然 (lǐsuǒ-dāngrán)** — Take for granted / as a matter of course.`,
+- **理所当然 (lǐsuǒ-dāngrán)** — Take for granted / as a matter of course.
+- **水落石出 (shuǐluò-shíchū)** — The truth finally comes out (great for root-cause debugging!).
+- **入乡随俗 (rùxiāng-suísú)** — When in Rome, do as the locals do.`,
     fileId: null,
     createdAt: '2026-12-30T00:09:00.000Z',
   },

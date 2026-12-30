@@ -12,6 +12,12 @@ let dbPromise = null;
 function openDB() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      dbPromise = null;
+      reject(new Error('IndexedDB is unavailable in this browser context.'));
+      return;
+    }
+
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = (event) => {
       const db = event.target.result;
@@ -22,8 +28,25 @@ function openDB() {
         db.createObjectStore(STORE_FILES, { keyPath: 'id' });
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      db.onclose = () => {
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    request.onerror = () => {
+      dbPromise = null;
+      reject(request.error);
+    };
+    request.onblocked = () => {
+      dbPromise = null;
+      reject(new Error('Local storage upgrade blocked by another open tab.'));
+    };
   });
   return dbPromise;
 }
@@ -35,6 +58,7 @@ export async function loadAppState() {
     const req = tx.objectStore(STORE_STATE).get(STATE_KEY);
     req.onsuccess = () => resolve(req.result || null);
     req.onerror = () => reject(req.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB read transaction aborted.'));
   });
 }
 
@@ -46,6 +70,7 @@ export async function saveAppState(state) {
     tx.objectStore(STORE_STATE).put(payload, STATE_KEY);
     tx.oncomplete = () => resolve(payload);
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB write transaction aborted.'));
   });
 }
 
@@ -64,6 +89,7 @@ export async function saveFileRecord({ id, name, mimeType, size, blob, updatedAt
     tx.objectStore(STORE_FILES).put(record);
     tx.oncomplete = () => resolve(record);
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB file write aborted.'));
   });
 }
 
@@ -74,6 +100,7 @@ export async function getFileRecord(id) {
     const req = tx.objectStore(STORE_FILES).get(id);
     req.onsuccess = () => resolve(req.result || null);
     req.onerror = () => reject(req.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB file read aborted.'));
   });
 }
 
@@ -84,6 +111,7 @@ export async function deleteFileRecord(id) {
     tx.objectStore(STORE_FILES).delete(id);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB file delete aborted.'));
   });
 }
 
@@ -94,6 +122,7 @@ export async function listAllFileRecords() {
     const req = tx.objectStore(STORE_FILES).getAll();
     req.onsuccess = () => resolve(req.result || []);
     req.onerror = () => reject(req.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB file list aborted.'));
   });
 }
 
@@ -105,6 +134,7 @@ export async function clearAllStorage() {
     tx.objectStore(STORE_FILES).clear();
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB clear aborted.'));
   });
 }
 

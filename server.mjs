@@ -22,21 +22,53 @@ const MIME_TYPES = {
   '.md': 'text/markdown; charset=utf-8',
 };
 
+const ALLOWED_ROOT_FILES = new Set(['/index.html']);
+const ALLOWED_PREFIXES = ['/css/', '/js/'];
+
+function isAllowedStaticPath(normalizedPathname) {
+  if (normalizedPathname.split('/').some((seg) => seg.startsWith('.'))) {
+    return false;
+  }
+  if (ALLOWED_ROOT_FILES.has(normalizedPathname)) return true;
+  return ALLOWED_PREFIXES.some((prefix) => normalizedPathname.startsWith(prefix));
+}
+
 const server = http.createServer(async (req, res) => {
   try {
-    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-    let pathname = decodeURIComponent(reqUrl.pathname);
-    if (pathname === '/') pathname = '/index.html';
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8', Allow: 'GET, HEAD' });
+      res.end('Method Not Allowed');
+      return;
+    }
 
-    const resolved = path.resolve(__dirname, '.' + pathname);
-    if (!resolved.startsWith(__dirname + path.sep) && resolved !== path.join(__dirname, 'index.html')) {
+    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    let pathname;
+    try {
+      pathname = decodeURIComponent(reqUrl.pathname);
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Bad Request');
+      return;
+    }
+
+    if (pathname === '/') pathname = '/index.html';
+    const normalized = path.posix.normalize(pathname);
+
+    if (!isAllowedStaticPath(normalized)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Forbidden');
+      return;
+    }
+
+    const resolved = path.resolve(__dirname, '.' + normalized);
+    if (!resolved.startsWith(__dirname + path.sep)) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Forbidden');
       return;
     }
 
     const stat = await fs.stat(resolved);
-    if (stat.isDirectory()) {
+    if (!stat.isFile()) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Forbidden');
       return;
@@ -44,11 +76,18 @@ const server = http.createServer(async (req, res) => {
 
     const ext = path.extname(resolved).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-    const data = await fs.readFile(resolved);
     res.writeHead(200, {
       'Content-Type': contentType,
       'Cache-Control': 'no-cache',
+      'X-Content-Type-Options': 'nosniff',
     });
+
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+
+    const data = await fs.readFile(resolved);
     res.end(data);
   } catch (err) {
     if (err && err.code === 'ENOENT') {
