@@ -1,0 +1,13 @@
+{
+  "name": "mandarin-mastery",
+  "version": "1.0.0",
+  "description": "Personal Simplified Mandarin lesson tracker, 30-min study dashboard, vocabulary & tone lab, and local learning materials vault.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
