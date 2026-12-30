@@ -1,6 +1,8 @@
 // Seed curriculum, 30-min schedules, HSK 3.0 benchmarks, materials vault, tone matrix, and starter vocab.
 // Tailored for: Simplified Chinese, 30 min/day, Everyday Conversation & Travel -> Business/Tech & Work.
 
+export const CURRICULUM_VERSION = 2;
+
 export const PHASES = [
   {
     id: 'phase-0',
@@ -200,15 +202,17 @@ export const INITIAL_LESSONS = [
     tags: ['Phonetics', 'Everyday', 'Travel', 'Work'],
     status: 'in_progress',
     completedAt: null,
+    showToneQuickBar: true,
+    vocabIds: ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10'],
     summary: 'Master pitch contours (55, 35, 21, 51), j/q/x vs zh/ch/sh/r, and your first 10 high-value words.',
     guide: `### Today's 30-Minute Plan
-- [ ] **Min 0–5**: Install Simplified Pinyin keyboard, Pleco, and HelloChinese.
-- [ ] **Min 5–12**: Practice all 4 tones + neutral tone on \`mā / má / mǎ / mà / ma\`. Remember: in real speech, the 3rd tone stays **low and flat (21)** 90% of the time!
-- [ ] **Min 12–20**: Drill the 4 Pinyin traps on Yoyo Chinese Pinyin Chart: \`j / q / x\` (smile, tongue behind bottom teeth), \`zh / ch / sh / r\` (tongue curled back), \`z / c / s\` (flat behind top teeth), and \`ü\` ("ee" tongue + "oo" lips).
-- [ ] **Min 20–28**: Say your first 10 words aloud 3x each in the **Vocab & Tone Lab**: 你好, 谢谢, 请问, 咖啡, 中国, 工作, 电脑, 手机, 北京, 再见.
-- [ ] **Min 28–30**: Type \`nihao\`, \`qingwen\`, and \`xiexie, zaijian\` using your Simplified Pinyin keyboard.
+- [ ] **Min 0–5**: Add a **Chinese (Simplified) — Pinyin** keyboard on your device, and install [Pleco](https://www.pleco.com/) + [HelloChinese](https://www.hellochinese.cc/).
+- [ ] **Min 5–12**: Practice all 4 tones + neutral tone on \`mā / má / mǎ / mà / ma\` using the **5 Tones Audio Bar** right below. Remember: in real speech, the 3rd tone stays **low and flat (21)** 90% of the time!
+- [ ] **Min 12–20**: Drill the 4 Pinyin traps on the [Yoyo Chinese Pinyin Chart](https://yoyochinese.com/chinese-learning-tools/Mandarin-Chinese-pronunciation-lesson/pinyin-chart-table): \`j / q / x\` (smile, tongue behind bottom teeth), \`zh / ch / sh / r\` (tongue curled back), \`z / c / s\` (flat behind top teeth), and \`ü\` ("ee" tongue + "oo" lips).
+- [ ] **Min 20–28**: Say your first 10 words aloud 3x each using the **Lesson Vocabulary Audio Cards** below: 你好, 谢谢, 请问, 咖啡, 中国, 工作, 电脑, 手机, 北京, 再见.
+- [ ] **Min 28–30**: Type \`nihao\`, \`qingwen\`, and \`xiexie, zaijian\` using your Simplified Pinyin keyboard in the Notes box below.
 
-> **Tip**: Switch to the **Vocab & Tone Lab** tab to tap 🔊 and hear normal & slow pronunciation for every single word.`,
+> **All materials for this lesson** are linked right above (including the built-in **Tone Sandhi & Pinyin Sound Traps Cheat Sheet**) — click any item to open it immediately.`,
     userNotes: '',
     materialIds: ['mat-yoyo-pinyin', 'mat-pleco', 'mat-hellochinese', 'mat-note-tones'],
   },
@@ -221,6 +225,8 @@ export const INITIAL_LESSONS = [
     tags: ['Phonetics'],
     status: 'not_started',
     completedAt: null,
+    showToneQuickBar: true,
+    vocabIds: ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8'],
     summary: 'Train muscle memory on 2-syllable tone combinations — the real secret to natural-sounding Mandarin.',
     guide: `### Why Tone Pairs Matter More Than Single Syllables
 Most modern Mandarin words are 2 syllables long. Drilling all 20 pairs builds automatic rhythm.
@@ -231,8 +237,8 @@ Most modern Mandarin words are 2 syllables long. Drilling all 20 pairs builds au
 - **一 (yī)**: Before 4th tone → \`yí\` (\`一个 yí gè\`); before 1st/2nd/3rd tone → \`yì\` (\`一杯 yì bēi\`, \`一起 yì qǐ\`).
 
 ### Practice Checklist
-- [ ] Spend 12 minutes clicking through the **20 Tone-Pair Matrix** in the Vocab & Tone Lab and repeating every pair aloud.
-- [ ] Record yourself reading 10 pairs and compare against the audio.`,
+- [ ] Click **Open Tone & Pinyin Lab** above and spend 12 minutes clicking through the **20 Tone-Pair Matrix**, repeating every pair aloud.
+- [ ] Practice with [Sinosplice Tone Pair Drills](https://www.sinosplice.com/learn-chinese/tone-pair-drills) and read the built-in **Tone Sandhi Cheat Sheet** above.`,
     userNotes: '',
     materialIds: ['mat-sinosplice-tones', 'mat-note-tones'],
   },
@@ -254,7 +260,7 @@ Over 80% of Mandarin characters combine a **meaning radical** + a **sound hint**
 - \`清 (qīng, clear)\` = \`氵\` (water) + \`青 (qīng)\` (sound)
 
 ### Checklist
-- [ ] Learn the 7 core stroke-order principles (top-to-bottom, left-to-right, outside-before-inside).
+- [ ] Learn the 7 core stroke-order principles (top-to-bottom, left-to-right, outside-before-inside) and explore [Outlier Linguistics](https://www.outlier-linguistics.com/) or character breakdown inside [Pleco](https://www.pleco.com/).
 - [ ] Study 15 core semantic components: \`氵\` water, \`木\` wood, \`口\` mouth, \`讠\` speech, \`扌\` hand, \`亻\` person, \`心/忄\` heart, \`日\` sun, \`火\` fire, \`钅\` metal, \`饣\` food, \`走/辶\` walk, \`女\` woman, \`目\` eye, \`门\` door.`,
     userNotes: '',
     materialIds: ['mat-outlier', 'mat-pleco'],
@@ -270,8 +276,8 @@ Over 80% of Mandarin characters combine a **meaning radical** + a **sound hint**
     completedAt: null,
     summary: 'Verify your ear and pronunciation early so tone mistakes never fossilize.',
     guide: `### Phase 0 Gatekeeper Session
-- [ ] Take a 10-minute blind Pinyin & tone listening quiz on **Dong Chinese Pronunciation Trainer** (aim for 90%+).
-- [ ] Book one 30-minute trial lesson on **iTalki** with a Mandarin teacher. Ask specifically: *"Please test my Pinyin initials/finals and 20 tone pairs, and correct every mistake strictly."*
+- [ ] Take a 10-minute blind Pinyin & tone listening quiz on [Dong Chinese Pronunciation Trainer](https://www.dong-chinese.com/learn/sounds/pinyin) (aim for 90%+).
+- [ ] Book one 30-minute trial lesson on [iTalki](https://www.italki.com/) with a Mandarin teacher. Ask specifically: *"Please test my Pinyin initials/finals and 20 tone pairs, and correct every mistake strictly."*
 - [ ] Log your top 3 personal sound traps inside your Lesson Notes below so you can revisit them weekly.`,
     userNotes: '',
     materialIds: ['mat-dong-pronunciation', 'mat-italki'],
@@ -287,6 +293,7 @@ Over 80% of Mandarin characters combine a **meaning radical** + a **sound hint**
     tags: ['Everyday', 'Work'],
     status: 'not_started',
     completedAt: null,
+    vocabIds: ['v1', 'v5', 'v6', 'v9'],
     summary: 'Subject + Time + Location + Verb + Object. Say your name, nationality, and what you do for work.',
     guide: `### Golden Word Order Formula
 \`Subject + Time + Location + Verb + Object\`
@@ -298,7 +305,7 @@ Over 80% of Mandarin characters combine a **meaning radical** + a **sound hint**
 - **很高兴认识你！** (\`Hěn gāoxìng rènshi nǐ!\`) — Nice to meet you!
 
 ### Practice
-- [ ] Complete HelloChinese Unit 1–2.
+- [ ] Complete [HelloChinese](https://www.hellochinese.cc/) Unit 1–2 and skim A1 word order on the [Chinese Grammar Wiki](https://resources.allsetlearning.com/chinese/grammar/).
 - [ ] Write and speak a 3-sentence self-introduction including your city and job title.`,
     userNotes: '',
     materialIds: ['mat-hellochinese', 'mat-grammar-wiki'],
@@ -312,6 +319,7 @@ Over 80% of Mandarin characters combine a **meaning radical** + a **sound hint**
     tags: ['Travel', 'Work', 'Everyday'],
     status: 'not_started',
     completedAt: null,
+    vocabIds: ['v15', 'v11', 'v21'],
     summary: 'Handle prices, WeChat Pay/Alipay totals, meeting times, days of the week, and flight dates.',
     guide: `### Logical Mandarin Time System
 - Months = Number + \`月\` (\`一月\` Jan, \`十二月\` Dec).
@@ -320,7 +328,7 @@ Over 80% of Mandarin characters combine a **meaning radical** + a **sound hint**
 
 ### Practice
 - [ ] Practice reading prices (¥15, ¥88, ¥250) and times (9:30, 14:15, 19:00) aloud.
-- [ ] Drill \`两 (liǎng)\` vs \`二 (èr)\` before measure words (\`两点\` 2 o'clock, \`两杯咖啡\` 2 cups of coffee).`,
+- [ ] Drill \`两 (liǎng)\` vs \`二 (èr)\` before measure words (\`两点\` 2 o'clock, \`两杯咖啡\` 2 cups of coffee) via [Chinese Grammar Wiki](https://resources.allsetlearning.com/chinese/grammar/).`,
     userNotes: '',
     materialIds: ['mat-hellochinese', 'mat-grammar-wiki'],
   },
@@ -333,6 +341,7 @@ Over 80% of Mandarin characters combine a **meaning radical** + a **sound hint**
     tags: ['Travel', 'Everyday'],
     status: 'not_started',
     completedAt: null,
+    vocabIds: ['v4', 'v11', 'v15', 'v16', 'v17'],
     summary: 'Order drinks, customize sugar/ice, ask for recommendations, and pay the bill cleanly.',
     guide: `### High-Frequency Dining Phrases
 - **我要一杯冰美式，少糖。** — I want an iced Americano, less sugar.
@@ -342,6 +351,7 @@ Over 80% of Mandarin characters combine a **meaning radical** + a **sound hint**
 - **可以用微信支付 / 支付宝吗？** — Can I use WeChat Pay / Alipay?
 
 ### Practice
+- [ ] Read a Newbie dining story in [Du Chinese](https://duchinese.net/) and open the **Travel & Workplace Phrases Cheat Sheet** above.
 - [ ] Roleplay ordering breakfast and dinner out loud without reading Pinyin.`,
     userNotes: '',
     materialIds: ['mat-du-chinese', 'mat-note-travel-work'],
@@ -355,6 +365,7 @@ Over 80% of Mandarin characters combine a **meaning radical** + a **sound hint**
     tags: ['Travel'],
     status: 'not_started',
     completedAt: null,
+    vocabIds: ['v3', 'v12', 'v13', 'v14', 'v18'],
     summary: 'Give addresses, check into hotels, ask directions, and handle transit smoothly.',
     guide: `### Essential Transit & Hotel Phrases
 - **师傅，我去这个地址。** (\`Shīfu, wǒ qù zhège dìzhǐ.\`) — Driver, I'm going to this address.
@@ -363,7 +374,8 @@ Over 80% of Mandarin characters combine a **meaning radical** + a **sound hint**
 - **请问 Wi-Fi 密码是多少？** — Excuse me, what is the Wi-Fi password?
 
 ### Practice
-- [ ] Read 1 Newbie/Elementary travel story in Du Chinese with Pinyin toggled OFF on the second pass.`,
+- [ ] Read 1 Newbie/Elementary travel story in [Du Chinese](https://duchinese.net/) with Pinyin toggled OFF on the second pass.
+- [ ] Watch 1 beginner video on [Comprehensible Chinese](https://www.youtube.com/@ComprehensibleChinese).`,
     userNotes: '',
     materialIds: ['mat-du-chinese', 'mat-note-travel-work', 'mat-comprehensible-chinese'],
   },
@@ -464,6 +476,7 @@ Instead of vague verbs, Mandarin attaches result endings:
     tags: ['Work', 'Business/Tech'],
     status: 'not_started',
     completedAt: null,
+    vocabIds: ['v6', 'v20', 'v21', 'v22', 'v23'],
     summary: 'Talk simply about meetings, colleagues, deadlines, working from home, and daily tasks.',
     guide: `### Starter Office Vocabulary
 - **开会** (have a meeting), **同事** (colleague), **老板** (boss), **项目** (project), **加班** (work overtime), **远程办公** (work remotely).
@@ -500,6 +513,7 @@ Instead of vague verbs, Mandarin attaches result endings:
     tags: ['Work', 'Business/Tech'],
     status: 'not_started',
     completedAt: null,
+    vocabIds: ['v17', 'v24', 'v25', 'v29'],
     summary: 'Write polite, natural Chinese workplace messages: 辛苦了, 麻烦您, 收到, 确认一下, 同步进度.',
     guide: `### Essential Chinese Workplace Phrases
 - **收到，谢谢！** — Received, thanks! (The #1 WeChat/Feishu acknowledgment)
@@ -519,6 +533,7 @@ Instead of vague verbs, Mandarin attaches result endings:
     tags: ['Business/Tech', 'Work'],
     status: 'not_started',
     completedAt: null,
+    vocabIds: ['v7', 'v8', 'v26', 'v27', 'v28', 'v30'],
     summary: 'Build your practical tech glossary for product, software engineering, startups, and digital operations.',
     guide: `### High-Frequency Chinese Tech Terms
 - **需求 (xūqiú)** — requirements / feature spec
@@ -1282,6 +1297,7 @@ export const WEEKLY_SCHEDULES = {
 
 export function createInitialState() {
   return {
+    curriculumVersion: CURRICULUM_VERSION,
     profile: {
       script: 'Simplified',
       dailyGoalMin: 30,

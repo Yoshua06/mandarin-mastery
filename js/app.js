@@ -1,4 +1,6 @@
 import {
+  CURRICULUM_VERSION,
+  INITIAL_LESSONS,
   createInitialState,
   TONE_PAIR_MATRIX,
   WEEKLY_SCHEDULES,
@@ -22,7 +24,7 @@ import {
   pullStateFromGitHub,
 } from './github-sync.js';
 import { speakMandarin, isSpeechSupported } from './speech.js';
-import { escapeHtml, renderMarkdown } from './markdown.js';
+import { escapeHtml, renderMarkdown, toggleMarkdownCheckbox } from './markdown.js';
 
 // App runtime state
 let state = null;
@@ -836,6 +838,10 @@ function openLessonDrawer(lessonId) {
     .filter(Boolean);
   const availableToLink = state.materials.filter((m) => !(lesson.materialIds || []).includes(m.id));
 
+  const lessonVocab = (lesson.vocabIds && lesson.vocabIds.length)
+    ? lesson.vocabIds.map((vid) => state.vocab.find((v) => v.id === vid)).filter(Boolean)
+    : state.vocab.filter((v) => v.phaseId === lesson.phaseId).slice(0, 8);
+
   panel.innerHTML = `
     <div class="drawer-header">
       <div style="min-width:0;">
@@ -867,11 +873,119 @@ function openLessonDrawer(lessonId) {
         </div>
       </div>
 
+      <!-- Materials & Quick Practice Tools prominently right at the top -->
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
+          <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--accent);">Learning Materials &amp; Tools (${linkedMaterials.length})</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${lesson.phaseId === 'phase-0' ? `<button class="btn btn-xs btn-primary" id="drawer-jump-tones-btn">🔊 Open Tone &amp; Pinyin Lab</button>` : ''}
+            <button class="btn btn-xs" id="drawer-jump-flashcards-btn">Practice Flashcards →</button>
+            <button class="btn btn-xs" id="drawer-jump-vault-btn">Full Vault →</button>
+          </div>
+        </div>
+
+        ${
+          linkedMaterials.length === 0
+            ? `<div style="font-size:13px;color:var(--ink-muted);padding:12px;background:var(--bg-subtle);border-radius:var(--radius-sm);">No materials linked yet. Attach links, PDFs, audio, or notes from your Materials Vault below.</div>`
+            : `<div class="drawer-materials-grid">
+                ${linkedMaterials
+                  .map(
+                    (m) => `
+                  <div class="drawer-mat-chip">
+                    <div style="min-width:0;flex:1;">
+                      <div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(m.title)}">${escapeHtml(m.title)}</div>
+                      <div style="font-size:11.5px;color:var(--ink-muted);">${escapeHtml(m.type)}</div>
+                    </div>
+                    <div style="display:flex;gap:4px;flex-shrink:0;align-items:center;">
+                      ${
+                        m.url
+                          ? `<a class="btn btn-xs btn-primary" href="${escapeHtml(m.url)}" target="_blank" rel="noopener noreferrer">Open ↗</a>`
+                          : `<button class="btn btn-xs btn-primary drawer-preview-mat-btn" data-mat-id="${m.id}">Read</button>`
+                      }
+                      <button class="icon-btn drawer-unlink-mat-btn" data-mat-id="${m.id}" title="Unlink" style="padding:3px 5px;">✕</button>
+                    </div>
+                  </div>`
+                  )
+                  .join('')}
+              </div>`
+        }
+
+        ${
+          availableToLink.length > 0
+            ? `<div style="display:flex;gap:6px;margin-top:8px;align-items:center;">
+                <select class="select" id="drawer-link-material-select" style="padding:5px 9px;flex:1;font-size:12.5px;">
+                  <option value="">+ Attach another material from Vault (PDFs, audio, links, notes)...</option>
+                  ${availableToLink.map((m) => `<option value="${m.id}">${escapeHtml(m.title)} (${escapeHtml(m.type)})</option>`).join('')}
+                </select>
+                <button class="btn btn-xs" id="drawer-link-material-btn">Attach</button>
+              </div>`
+            : ''
+        }
+      </div>
+
       ${
         lesson.guide
           ? `<div>
-              <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-muted);margin-bottom:6px;">Lesson Guide</div>
-              <div class="md-prose card" style="padding:16px 18px;">${renderMarkdown(lesson.guide)}</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-muted);">Lesson Guide (Click Checkboxes to Track)</div>
+              </div>
+              <div class="md-prose card" id="drawer-lesson-guide" style="padding:16px 18px;">${renderMarkdown(lesson.guide, { interactiveChecks: true })}</div>
+            </div>`
+          : ''
+      }
+
+      ${
+        lesson.showToneQuickBar
+          ? `<div>
+              <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-muted);margin-bottom:8px;">Built-In Audio Practice: The 4 Tones + Neutral Tone (Click to Hear)</div>
+              <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:7px;">
+                ${[
+                  { t: '1st (55)', zh: '妈', py: 'mā', desc: 'High flat' },
+                  { t: '2nd (35)', zh: '麻', py: 'má', desc: 'Rising' },
+                  { t: '3rd (21)', zh: '马', py: 'mǎ', desc: 'Low flat' },
+                  { t: '4th (51)', zh: '骂', py: 'mà', desc: 'Sharp fall' },
+                  { t: 'Neutral', zh: '吗', py: 'ma', desc: 'Light tap' },
+                ]
+                  .map(
+                    (item) => `
+                  <button class="tone-cell-btn speak-btn" data-text="${item.zh}" data-slow="0" style="padding:8px 5px;">
+                    <div class="tone-cell-pair">${item.t}</div>
+                    <div class="tone-cell-hanzi">${item.zh}</div>
+                    <div class="tone-cell-pinyin">${item.py}</div>
+                    <div class="tone-cell-en">${item.desc}</div>
+                  </button>`
+                  )
+                  .join('')}
+              </div>
+            </div>`
+          : ''
+      }
+
+      ${
+        lessonVocab.length > 0
+          ? `<div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-muted);">Lesson Vocabulary Audio Cards (${lessonVocab.length} words)</div>
+                <span style="font-size:11.5px;color:var(--ink-muted);">🔊 Normal · 🐢 Slow</span>
+              </div>
+              <div class="drawer-vocab-grid">
+                ${lessonVocab
+                  .map(
+                    (v) => `
+                  <div class="drawer-vocab-item">
+                    <div class="drawer-vocab-head">
+                      <span class="drawer-vocab-zh">${escapeHtml(v.hanzi)}</span>
+                      <div class="speak-group">
+                        <button class="btn btn-xs speak-btn" data-text="${escapeHtml(v.hanzi)}" data-slow="0" title="Listen normal" style="padding:2px 6px;">🔊</button>
+                        <button class="btn btn-xs speak-btn" data-text="${escapeHtml(v.hanzi)}" data-slow="1" title="Listen slow" style="padding:2px 6px;">🐢</button>
+                      </div>
+                    </div>
+                    <div class="drawer-vocab-py">${escapeHtml(v.pinyin)}</div>
+                    <div class="drawer-vocab-en">${escapeHtml(v.meaning)}</div>
+                  </div>`
+                  )
+                  .join('')}
+              </div>
             </div>`
           : ''
       }
@@ -881,49 +995,7 @@ function openLessonDrawer(lessonId) {
           <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-muted);">Your Lesson Notes (Markdown)</div>
           <span style="font-size:11.5px;color:var(--ink-muted);" id="notes-save-indicator">Auto-saved locally</span>
         </div>
-        <textarea class="textarea" id="drawer-notes-input" rows="6" placeholder="Jot down tutor feedback, tricky tones, new words, or sentences you practiced...">${escapeHtml(lesson.userNotes || '')}</textarea>
-      </div>
-
-      <div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
-          <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-muted);">Linked Learning Materials (${linkedMaterials.length})</div>
-          ${
-            availableToLink.length > 0
-              ? `<div style="display:flex;gap:6px;">
-                  <select class="select" id="drawer-link-material-select" style="padding:4px 8px;max-width:220px;font-size:12.5px;">
-                    <option value="">Attach material from Vault...</option>
-                    ${availableToLink.map((m) => `<option value="${m.id}">${escapeHtml(m.title)}</option>`).join('')}
-                  </select>
-                  <button class="btn btn-xs" id="drawer-link-material-btn">Attach</button>
-                </div>`
-              : ''
-          }
-        </div>
-        ${
-          linkedMaterials.length === 0
-            ? `<div style="font-size:13px;color:var(--ink-muted);padding:12px;background:var(--bg-subtle);border-radius:var(--radius-sm);">No materials linked yet. Attach links, PDFs, audio, or notes from your Materials Vault above.</div>`
-            : `<div style="display:flex;flex-direction:column;gap:8px;">
-                ${linkedMaterials
-                  .map(
-                    (m) => `
-                  <div class="log-row">
-                    <div style="min-width:0;">
-                      <div style="font-weight:600;">${escapeHtml(m.title)}</div>
-                      <div style="font-size:12px;color:var(--ink-muted);">${escapeHtml(m.type)}</div>
-                    </div>
-                    <div style="display:flex;gap:6px;flex-shrink:0;">
-                      ${
-                        m.url
-                          ? `<a class="btn btn-xs" href="${escapeHtml(m.url)}" target="_blank" rel="noopener noreferrer">Open ↗</a>`
-                          : `<button class="btn btn-xs drawer-preview-mat-btn" data-mat-id="${m.id}">Open</button>`
-                      }
-                      <button class="icon-btn drawer-unlink-mat-btn" data-mat-id="${m.id}" title="Unlink">✕</button>
-                    </div>
-                  </div>`
-                  )
-                  .join('')}
-              </div>`
-        }
+        <textarea class="textarea" id="drawer-notes-input" rows="5" placeholder="Practice typing nihao, qingwen, xiexie, or jot down tutor feedback & tricky tones...">${escapeHtml(lesson.userNotes || '')}</textarea>
       </div>
     </div>
   `;
@@ -932,6 +1004,35 @@ function openLessonDrawer(lessonId) {
   overlay.setAttribute('aria-hidden', 'false');
 
   document.getElementById('close-drawer-btn')?.addEventListener('click', closeLessonDrawer);
+
+  document.getElementById('drawer-jump-tones-btn')?.addEventListener('click', () => {
+    vocabSubtab = 'tones';
+    closeLessonDrawer();
+    navigate('vocab');
+  });
+  document.getElementById('drawer-jump-flashcards-btn')?.addEventListener('click', () => {
+    vocabSubtab = 'flashcards';
+    closeLessonDrawer();
+    navigate('vocab');
+  });
+  document.getElementById('drawer-jump-vault-btn')?.addEventListener('click', () => {
+    vaultPhaseFilter = lesson.phaseId;
+    closeLessonDrawer();
+    navigate('vault');
+  });
+
+  // Interactive checklist checkboxes inside Lesson Guide
+  panel.querySelectorAll('#drawer-lesson-guide .md-check-input').forEach((cb) => {
+    cb.addEventListener('change', async () => {
+      const idx = Number(cb.dataset.checkIndex);
+      lesson.guide = toggleMarkdownCheckbox(lesson.guide || '', idx);
+      await persist();
+      openLessonDrawer(lesson.id);
+    });
+  });
+
+  // Speak buttons inside drawer (5 tones bar + lesson vocab cards)
+  bindSpeakButtons(panel);
 
   document.getElementById('drawer-status-select')?.addEventListener('change', async (e) => {
     lesson.status = e.target.value;
@@ -2474,12 +2575,38 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function migrateStateIfNeeded(saved) {
+  if (!saved || (saved.curriculumVersion || 1) >= CURRICULUM_VERSION) {
+    return false;
+  }
+  const seedLessonMap = new Map(INITIAL_LESSONS.map((l) => [l.id, l]));
+  for (const lesson of saved.lessons || []) {
+    const fresh = seedLessonMap.get(lesson.id);
+    if (!fresh) continue;
+    // Upgrade default lesson guides & attach inline audio vocab/tone bars without touching user notes or status
+    if (fresh.guide && !(lesson.guide || '').includes('](https://')) {
+      lesson.guide = fresh.guide;
+    }
+    if (fresh.vocabIds && !lesson.vocabIds) {
+      lesson.vocabIds = [...fresh.vocabIds];
+    }
+    if (fresh.showToneQuickBar && !lesson.showToneQuickBar) {
+      lesson.showToneQuickBar = true;
+    }
+  }
+  saved.curriculumVersion = CURRICULUM_VERSION;
+  return true;
+}
+
 // ---------- Bootstrap ----------
 
 async function init() {
   const saved = await loadAppState();
   if (saved && saved.phases && saved.lessons) {
     state = saved;
+    if (migrateStateIfNeeded(state)) {
+      await saveAppState(state);
+    }
   } else {
     state = createInitialState();
     await saveAppState(state);

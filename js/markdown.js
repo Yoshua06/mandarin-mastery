@@ -25,12 +25,13 @@ function renderInline(text) {
   return out;
 }
 
-export function renderMarkdown(md = '') {
+export function renderMarkdown(md = '', { interactiveChecks = false } = {}) {
   const lines = String(md).replace(/\r\n/g, '\n').split('\n');
   const html = [];
   let inList = false;
   let inCode = false;
   let codeLines = [];
+  let checkIdx = 0;
 
   const closeList = () => {
     if (inList) {
@@ -88,10 +89,23 @@ export function renderMarkdown(md = '') {
         html.push('<ul class="md-list">');
         inList = true;
       }
-      const checked = checkMatch[1].toLowerCase() === 'x' ? 'checked' : '';
-      html.push(
-        `<li class="md-check"><span class="md-check-box ${checked}">${checked ? '✓' : ''}</span><span class="md-check-text">${renderInline(checkMatch[2])}</span></li>`
-      );
+      const isChecked = checkMatch[1].toLowerCase() === 'x';
+      const idx = checkIdx++;
+      if (interactiveChecks) {
+        html.push(
+          `<li class="md-check ${isChecked ? 'is-done' : ''}">` +
+            `<input type="checkbox" class="md-check-input" data-check-index="${idx}" ${isChecked ? 'checked' : ''} />` +
+            `<span class="md-check-text">${renderInline(checkMatch[2])}</span>` +
+          `</li>`
+        );
+      } else {
+        html.push(
+          `<li class="md-check ${isChecked ? 'is-done' : ''}">` +
+            `<span class="md-check-box ${isChecked ? 'checked' : ''}">${isChecked ? '✓' : ''}</span>` +
+            `<span class="md-check-text">${renderInline(checkMatch[2])}</span>` +
+          `</li>`
+        );
+      }
       continue;
     }
 
@@ -122,4 +136,21 @@ export function renderMarkdown(md = '') {
   }
 
   return html.join('\n');
+}
+
+export function toggleMarkdownCheckbox(md = '', targetIndex = 0) {
+  let seen = 0;
+  return String(md)
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => {
+      const m = line.match(/^(\s*[-*]\s+\[)([ xX])(\]\s+.*)$/);
+      if (!m) return line;
+      if (seen++ === targetIndex) {
+        const nextMark = m[2].toLowerCase() === 'x' ? ' ' : 'x';
+        return `${m[1]}${nextMark}${m[3]}`;
+      }
+      return line;
+    })
+    .join('\n');
 }
