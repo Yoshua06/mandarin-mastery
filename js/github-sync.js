@@ -5,43 +5,30 @@
 const CONFIG_KEY = 'hanzipath_github_sync_config_v1';
 const MAX_GITHUB_FILE_BYTES = 12 * 1024 * 1024; // 12 MB safe cap for Contents API
 
+const DEFAULT_SYNC_CONFIG = {
+  owner: 'Yoshua06',
+  repo: 'mandarin-mastery-data',
+  branch: 'main',
+  dataPath: 'data/progress.json',
+  materialsDir: 'data/materials',
+  token: '',
+  autoSync: false,
+  lastSyncAt: null,
+  lastSyncDirection: null,
+};
+
 export function loadSyncConfig() {
   try {
     const raw = localStorage.getItem(CONFIG_KEY);
     if (!raw) {
-      return {
-        owner: '',
-        repo: '',
-        branch: 'main',
-        dataPath: 'data/progress.json',
-        materialsDir: 'data/materials',
-        token: '',
-        autoSync: false,
-        lastSyncAt: null,
-        lastSyncDirection: null,
-      };
+      return { ...DEFAULT_SYNC_CONFIG };
     }
     return {
-      branch: 'main',
-      dataPath: 'data/progress.json',
-      materialsDir: 'data/materials',
-      autoSync: false,
-      lastSyncAt: null,
-      lastSyncDirection: null,
+      ...DEFAULT_SYNC_CONFIG,
       ...JSON.parse(raw),
     };
   } catch {
-    return {
-      owner: '',
-      repo: '',
-      branch: 'main',
-      dataPath: 'data/progress.json',
-      materialsDir: 'data/materials',
-      token: '',
-      autoSync: false,
-      lastSyncAt: null,
-      lastSyncDirection: null,
-    };
+    return { ...DEFAULT_SYNC_CONFIG };
   }
 }
 
