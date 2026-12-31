@@ -1,13 +1,35 @@
 {
   "name": "mandarin-mastery",
-  "version": "1.0.0",
-  "description": "Personal Simplified Mandarin lesson tracker, 30-min study dashboard, vocabulary & tone lab, and local learning materials vault.",
+  "version": "2.0.0",
+  "private": true,
+  "description": "HanziPath — Production Simplified Mandarin learning platform built with SvelteKit 3, Svelte 5, Bun, and Supabase Realtime + Postgres RPC sync.",
   "type": "module",
-  "scripts": {
-    "start": "node server.mjs",
-    "dev": "node --watch server.mjs"
+  "imports": {
+    "#lib/*": "./src/lib/*"
   },
-  "engines": {
-    "node": ">=20.0.0"
+  "scripts": {
+    "dev": "vite dev --host 0.0.0.0 --port 4173",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "start": "bun ./build/index.js",
+    "prepare": "svelte-kit sync || echo ''",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@supabase/ssr": "0.12.7",
+    "@supabase/supabase-js": "2.121.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-node": "6.0.8",
+    "@sveltejs/kit": "3.7.0",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "@types/bun": "1.2.14",
+    "svelte": "5.64.0",
+    "svelte-check": "4.8.2",
+    "typescript": "6.0.3",
+    "vite": "8.4.6"
   }
 }

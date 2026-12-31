@@ -1,0 +1,85 @@
+<script lang="ts">
+	import { workspace } from '#lib/stores/workspace.svelte';
+	import { focusTimer } from '#lib/stores/timer.svelte';
+	import { ui } from '#lib/stores/ui.svelte';
+	import { todayIso } from '#lib/utils/state-utils';
+	import Icon from '#lib/components/Icon.svelte';
+
+	interface Props {
+		defaultMinutes?: number;
+	}
+	let { defaultMinutes }: Props = $props();
+
+	let date = $state(todayIso());
+	let minutes = $state(30);
+	let phaseId = $state('phase-0');
+	let note = $state('');
+
+	$effect(() => {
+		minutes = defaultMinutes || workspace.state.profile.dailyGoalMin || 30;
+		phaseId = workspace.state.profile.activePhaseId || 'phase-0';
+	});
+
+	async function handleSubmit(e: SubmitEvent) {
+		e.preventDefault();
+		await workspace.addStudyLog({
+			date,
+			minutes: Math.min(1440, Math.max(1, Number(minutes) || 30)),
+			phaseId,
+			note
+		});
+		focusTimer.clearElapsedAfterLog();
+		ui.closeModal();
+		ui.showToast('Study session logged!', 'success');
+	}
+</script>
+
+<div class="modal-head">
+	<h3>Log Study Session</h3>
+	<button type="button" class="icon-btn" aria-label="Close dialog" onclick={() => ui.closeModal()}>
+		<Icon name="close" size={16} />
+	</button>
+</div>
+
+<form class="form-grid" onsubmit={handleSubmit}>
+	<div class="form-row-2">
+		<div class="field">
+			<label for="log-date">Date</label>
+			<input type="date" class="input" id="log-date" bind:value={date} required />
+		</div>
+		<div class="field">
+			<label for="log-mins">Minutes Studied</label>
+			<input
+				type="number"
+				class="input"
+				id="log-mins"
+				min={1}
+				max={600}
+				bind:value={minutes}
+				required
+			/>
+		</div>
+	</div>
+	<div class="field">
+		<label for="log-phase">Phase</label>
+		<select class="select" id="log-phase" bind:value={phaseId}>
+			{#each workspace.state.phases as p (p.id)}
+				<option value={p.id}>{p.code} — {p.title}</option>
+			{/each}
+		</select>
+	</div>
+	<div class="field">
+		<label for="log-note">What did you practice?</label>
+		<input
+			type="text"
+			class="input"
+			id="log-note"
+			bind:value={note}
+			placeholder="e.g., Pinyin Chart + Ear Trainer + 第一杯咖啡"
+		/>
+	</div>
+	<div class="modal-footer">
+		<button type="button" class="btn" onclick={() => ui.closeModal()}>Cancel</button>
+		<button type="submit" class="btn btn-primary">Save Log</button>
+	</div>
+</form>

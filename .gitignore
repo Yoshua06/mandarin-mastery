@@ -1,4 +1,11 @@
-.DS_Store
 node_modules/
+.svelte-kit/
+build/
+dist/
 _site/
+.env
+.env.*
+!.env.example
+.DS_Store
 *.log
+coverage/

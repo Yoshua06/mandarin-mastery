@@ -1,0 +1,138 @@
+// Mandarin Chinese (zh-CN) Speech Synthesis helper using the browser Web Speech API.
+
+let cachedVoice: SpeechSynthesisVoice | null = null;
+let sequenceToken = 0;
+
+function pickChineseVoice(): SpeechSynthesisVoice | null {
+	if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+	const voices = window.speechSynthesis.getVoices() || [];
+	if (!voices.length) return null;
+
+	const preferredOrder: Array<(v: SpeechSynthesisVoice) => boolean> = [
+		(v) =>
+			/zh[-_]CN/i.test(v.lang) &&
+			/tingting|xiaoxiao|google|yunjian|sinji|huihui/i.test(v.name),
+		(v) => /zh[-_]CN/i.test(v.lang),
+		(v) => /zh[-_]Hans/i.test(v.lang),
+		(v) => /^zh/i.test(v.lang)
+	];
+
+	for (const matcher of preferredOrder) {
+		const found = voices.find(matcher);
+		if (found) {
+			cachedVoice = found;
+			return found;
+		}
+	}
+	return null;
+}
+
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+	const refreshVoices = () => {
+		cachedVoice = null;
+		pickChineseVoice();
+	};
+	if (typeof window.speechSynthesis.addEventListener === 'function') {
+		window.speechSynthesis.addEventListener('voiceschanged', refreshVoices);
+	} else {
+		window.speechSynthesis.onvoiceschanged = refreshVoices;
+	}
+}
+
+export function isSpeechSupported(): boolean {
+	return typeof window !== 'undefined' && 'speechSynthesis' in window;
+}
+
+export function stopMandarinSpeech(): void {
+	sequenceToken += 1;
+	if (!isSpeechSupported()) return;
+	try {
+		window.speechSynthesis.cancel();
+	} catch {
+		// ignore
+	}
+}
+
+function createMandarinUtterance(text: string, { slow = false } = {}): SpeechSynthesisUtterance {
+	const utterance = new SpeechSynthesisUtterance(text);
+	utterance.lang = 'zh-CN';
+	utterance.rate = slow ? 0.62 : 0.94;
+	utterance.pitch = 1.0;
+
+	const voice = cachedVoice || pickChineseVoice();
+	if (voice) utterance.voice = voice;
+	return utterance;
+}
+
+export function speakMandarin(
+	text: string,
+	{ slow = false, onEnd }: { slow?: boolean; onEnd?: () => void } = {}
+): boolean {
+	if (!text || !isSpeechSupported()) return false;
+	try {
+		sequenceToken += 1;
+		window.speechSynthesis.cancel();
+		const utterance = createMandarinUtterance(text, { slow });
+		if (onEnd) {
+			utterance.onend = () => onEnd();
+			utterance.onerror = () => onEnd();
+		}
+		window.speechSynthesis.speak(utterance);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+export function speakMandarinSequence(
+	lines: string[],
+	{
+		slow = false,
+		onLineStart,
+		onComplete
+	}: {
+		slow?: boolean;
+		onLineStart?: (index: number) => void;
+		onComplete?: () => void;
+	} = {}
+): boolean {
+	if (!Array.isArray(lines) || lines.length === 0 || !isSpeechSupported()) return false;
+	try {
+		const token = ++sequenceToken;
+		window.speechSynthesis.cancel();
+
+		const playAt = (index: number) => {
+			if (token !== sequenceToken) return;
+			if (index >= lines.length) {
+				onComplete?.();
+				return;
+			}
+
+			const text = String(lines[index] || '').trim();
+			if (!text) {
+				playAt(index + 1);
+				return;
+			}
+
+			const utterance = createMandarinUtterance(text, { slow });
+			onLineStart?.(index);
+
+			utterance.onend = () => {
+				if (token !== sequenceToken) return;
+				setTimeout(() => playAt(index + 1), 220);
+			};
+			utterance.onerror = () => {
+				if (token !== sequenceToken) return;
+				onComplete?.();
+			};
+
+			window.speechSynthesis.speak(utterance);
+		};
+
+		playAt(0);
+		return true;
+	} catch {
+		onComplete?.();
+		return false;
+	}
+}

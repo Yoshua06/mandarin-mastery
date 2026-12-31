@@ -1,6 +1,6 @@
 {
-  "name": "HanziPath Mandarin Mastery",
-  "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
+  "name": "HanziPath Mandarin Mastery (SvelteKit + Bun)",
+  "image": "oven/bun:1",
   "forwardPorts": [4173],
   "portsAttributes": {
     "4173": {
@@ -8,5 +8,6 @@
       "onAutoForward": "openPreview"
     }
   },
-  "postAttachCommand": "HOST=0.0.0.0 node server.mjs"
+  "postCreateCommand": "bun install",
+  "postAttachCommand": "bun run dev"
 }

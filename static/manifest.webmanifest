@@ -1,0 +1,16 @@
+{
+  "name": "HanziPath · 汉语之路",
+  "short_name": "HanziPath",
+  "description": "Self-contained Simplified Mandarin (Zero to Expert) learning studio with Supabase Realtime sync.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F3EC",
+  "theme_color": "#C53A27",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

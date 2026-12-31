@@ -1,0 +1,137 @@
+<script lang="ts">
+	import type { Material } from '#lib/types/domain';
+	import { workspace } from '#lib/stores/workspace.svelte';
+	import { ui } from '#lib/stores/ui.svelte';
+	import { uid } from '#lib/utils/state-utils';
+	import Icon from '#lib/components/Icon.svelte';
+
+	interface Props {
+		existing?: Material;
+		defaultType?: string;
+	}
+	let { existing, defaultType = 'Note / Markdown' }: Props = $props();
+
+	let isEdit = $derived(Boolean(existing));
+	let matType = $state('Note / Markdown');
+	let title = $state('');
+	let phaseId = $state('phase-0');
+	let tagsStr = $state('Everyday');
+	let notes = $state('');
+	let content = $state('');
+
+	$effect(() => {
+		matType = existing?.type || defaultType;
+		title = existing?.title || '';
+		phaseId = existing?.phaseId || workspace.state.profile.activePhaseId;
+		tagsStr = (existing?.tags || ['Everyday']).join(', ');
+		notes = existing?.notes || '';
+		content = existing?.content || '';
+	});
+
+	async function handleSubmit(e: SubmitEvent) {
+		e.preventDefault();
+		const tags = tagsStr
+			.split(',')
+			.map((s) => s.trim())
+			.filter(Boolean);
+
+		if (existing) {
+			await workspace.upsertMaterial({
+				...existing,
+				title: title.trim(),
+				type: existing.type === 'Uploaded File' ? 'Uploaded File' : matType,
+				phaseId,
+				tags,
+				notes: notes.trim(),
+				content: existing.type === 'Uploaded File' ? existing.content : content
+			});
+		} else {
+			await workspace.upsertMaterial({
+				id: uid('mat'),
+				title: title.trim(),
+				type: matType,
+				phaseId,
+				tags,
+				favorite: false,
+				notes: notes.trim(),
+				content,
+				fileId: null,
+				storagePath: null,
+				createdAt: new Date().toISOString()
+			});
+		}
+
+		ui.closeModal();
+		ui.showToast(isEdit ? 'Material updated.' : 'Saved to Materials Vault!', 'success');
+	}
+</script>
+
+<div class="modal-head">
+	<h3>{isEdit ? 'Edit Material' : 'New Study Note / Handbook'}</h3>
+	<button type="button" class="icon-btn" aria-label="Close dialog" onclick={() => ui.closeModal()}>
+		<Icon name="close" size={16} />
+	</button>
+</div>
+
+<form class="form-grid" onsubmit={handleSubmit}>
+	<div class="field">
+		<label for="mat-title">Title</label>
+		<input
+			type="text"
+			class="input"
+			id="mat-title"
+			bind:value={title}
+			placeholder="e.g., My Work Meeting Vocabulary Sheet"
+			required
+		/>
+	</div>
+	<div class="form-row-2">
+		<div class="field">
+			<label for="mat-type">Type</label>
+			<select
+				class="select"
+				id="mat-type"
+				bind:value={matType}
+				disabled={existing?.type === 'Uploaded File'}
+			>
+				<option value="Note / Markdown">Note / Markdown</option>
+				<option value="Study Guide">Study Guide</option>
+				{#if existing?.type === 'Uploaded File'}
+					<option value="Uploaded File">Uploaded File</option>
+				{/if}
+			</select>
+		</div>
+		<div class="field">
+			<label for="mat-phase">Phase</label>
+			<select class="select" id="mat-phase" bind:value={phaseId}>
+				{#each workspace.state.phases as p (p.id)}
+					<option value={p.id}>{p.code} — {p.title}</option>
+				{/each}
+			</select>
+		</div>
+	</div>
+	<div class="field">
+		<label for="mat-tags">Tags (comma separated)</label>
+		<input type="text" class="input" id="mat-tags" bind:value={tagsStr} />
+	</div>
+	<div class="field">
+		<label for="mat-notes">Short Summary</label>
+		<input type="text" class="input" id="mat-notes" bind:value={notes} />
+	</div>
+	{#if existing?.type !== 'Uploaded File'}
+		<div class="field">
+			<label for="mat-content">Markdown Content</label>
+			<textarea
+				class="textarea"
+				id="mat-content"
+				rows={10}
+				bind:value={content}
+				placeholder={'# Study Note\n- ...'}
+			></textarea>
+		</div>
+	{/if}
+	<div class="modal-footer">
+		<button type="button" class="btn" onclick={() => ui.closeModal()}>Cancel</button>
+		<button type="submit" class="btn btn-primary">{isEdit ? 'Save Changes' : 'Save to Vault'}</button>
+	</div>
+</form>
