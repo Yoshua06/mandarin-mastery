@@ -1,8 +1,10 @@
 <script lang="ts">
-	import { workspace } from '#lib/stores/workspace.svelte';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import { formatBytes, tagBadgeClass } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+
+	const workspace = getWorkspace();
+	const ui = getUi();
 
 	let vaultSearch = $state('');
 	let vaultPhaseFilter = $state('all');

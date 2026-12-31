@@ -1,9 +1,12 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { Material } from '#lib/types/domain';
-	import { workspace } from '#lib/stores/workspace.svelte';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import { uid } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+
+	const workspace = getWorkspace();
+	const ui = getUi();
 
 	interface Props {
 		existing?: Material;
@@ -11,25 +14,30 @@
 	}
 	let { existing, defaultType = 'Note / Markdown' }: Props = $props();
 
-	let isEdit = $derived(Boolean(existing));
-	let matType = $state('Note / Markdown');
-	let title = $state('');
-	let phaseId = $state('phase-0');
-	let tagsStr = $state('Everyday');
-	let notes = $state('');
-	let content = $state('');
+	const initial = untrack(() => ({
+		matType: existing?.type || defaultType,
+		title: existing?.title || '',
+		phaseId: existing?.phaseId || workspace.state.profile.activePhaseId,
+		tagsStr: (existing?.tags || ['Everyday']).join(', '),
+		notes: existing?.notes || '',
+		content: existing?.content || ''
+	}));
 
-	$effect(() => {
-		matType = existing?.type || defaultType;
-		title = existing?.title || '';
-		phaseId = existing?.phaseId || workspace.state.profile.activePhaseId;
-		tagsStr = (existing?.tags || ['Everyday']).join(', ');
-		notes = existing?.notes || '';
-		content = existing?.content || '';
-	});
+	let isEdit = $derived(Boolean(existing));
+	let matType = $state(initial.matType);
+	let title = $state(initial.title);
+	let phaseId = $state(initial.phaseId);
+	let tagsStr = $state(initial.tagsStr);
+	let notes = $state(initial.notes);
+	let content = $state(initial.content);
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
+		const cleanTitle = title.trim();
+		if (!cleanTitle) {
+			ui.showToast('Please enter a material title.', 'error');
+			return;
+		}
 		const tags = tagsStr
 			.split(',')
 			.map((s) => s.trim())
@@ -38,7 +46,7 @@
 		if (existing) {
 			await workspace.upsertMaterial({
 				...existing,
-				title: title.trim(),
+				title: cleanTitle,
 				type: existing.type === 'Uploaded File' ? 'Uploaded File' : matType,
 				phaseId,
 				tags,
@@ -48,7 +56,7 @@
 		} else {
 			await workspace.upsertMaterial({
 				id: uid('mat'),
-				title: title.trim(),
+				title: cleanTitle,
 				type: matType,
 				phaseId,
 				tags,

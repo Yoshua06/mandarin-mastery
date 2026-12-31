@@ -2,36 +2,47 @@
 	import { goto } from '$app/navigation';
 	import { GRADED_STORIES } from '#lib/data/learning-content';
 	import { WEEKLY_SCHEDULES } from '#lib/data/seed-data';
-	import { workspace } from '#lib/stores/workspace.svelte';
-	import { focusTimer } from '#lib/stores/timer.svelte';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getFocusTimer, getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import {
 		calculateStreak,
-		getMinutesForDate,
 		getTotalStudyMinutes,
+		sortLessonsByCurriculum,
 		stageIdForPhase,
 		todayIso
 	} from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+
+	const workspace = getWorkspace();
+	const focusTimer = getFocusTimer();
+	const ui = getUi();
 
 	const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 	let activePhase = $derived(workspace.activePhase);
 	let todayStr = $derived(todayIso());
 	let goalMins = $derived(workspace.state.profile.dailyGoalMin || 30);
-	let todayMins = $derived(getMinutesForDate(workspace.state.studyLogs, todayStr));
+
+	let minutesByDate = $derived.by(() => {
+		const map = new Map<string, number>();
+		for (const log of workspace.state.studyLogs) {
+			map.set(log.date, (map.get(log.date) || 0) + (Number(log.minutes) || 0));
+		}
+		return map;
+	});
+
+	let todayMins = $derived(minutesByDate.get(todayStr) || 0);
 	let totalMins = $derived(getTotalStudyMinutes(workspace.state.studyLogs));
 	let streak = $derived(calculateStreak(workspace.state.studyLogs));
 
+	let sortedLessons = $derived(
+		sortLessonsByCurriculum(workspace.state.lessons, workspace.state.phases)
+	);
+
 	let nextLesson = $derived(
-		workspace.state.lessons.find(
-			(l) => l.phaseId === activePhase.id && l.status === 'in_progress'
-		) ||
-			workspace.state.lessons.find(
-				(l) => l.phaseId === activePhase.id && l.status === 'not_started'
-			) ||
-			workspace.state.lessons.find((l) => l.status !== 'completed') ||
-			workspace.state.lessons[0]
+		sortedLessons.find((l) => l.phaseId === activePhase.id && l.status === 'in_progress') ||
+			sortedLessons.find((l) => l.phaseId === activePhase.id && l.status === 'not_started') ||
+			sortedLessons.find((l) => l.status !== 'completed') ||
+			sortedLessons[0]
 	);
 
 	let stage = $derived(
@@ -51,16 +62,17 @@
 		const end = new Date();
 		const start = new Date();
 		start.setDate(end.getDate() - 83);
+		const halfGoal = Math.round(goalMins * 0.5);
 		for (let w = 0; w < 12; w++) {
 			const cells = [];
 			for (let d = 0; d < 7; d++) {
 				const cellDate = new Date(start);
 				cellDate.setDate(start.getDate() + w * 7 + d);
-				const iso = `${cellDate.getFullYear()}-${String(cellDate.getMonth() + 1).padStart(2, '0')}-${String(cellDate.getDate()).padStart(2, '0')}`;
-				const mins = getMinutesForDate(workspace.state.studyLogs, iso);
+				const iso = todayIso(cellDate);
+				const mins = minutesByDate.get(iso) || 0;
 				let lvl = '';
 				if (mins >= goalMins) lvl = 'lvl-3';
-				else if (mins >= Math.round(goalMins * 0.5)) lvl = 'lvl-2';
+				else if (mins >= halfGoal) lvl = 'lvl-2';
 				else if (mins > 0) lvl = 'lvl-1';
 				cells.push({ iso, mins, lvl, isToday: iso === todayStr });
 			}

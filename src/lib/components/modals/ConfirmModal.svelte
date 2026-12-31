@@ -1,6 +1,8 @@
 <script lang="ts">
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getUi } from '#lib/stores/context.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+
+	const ui = getUi();
 
 	interface Props {
 		title: string;
@@ -11,10 +13,20 @@
 	}
 
 	let { title, message, confirmLabel = 'Confirm', danger = false, onConfirm }: Props = $props();
+	let busy = $state(false);
 
 	async function handleConfirm() {
-		ui.closeModal();
-		await onConfirm();
+		if (busy) return;
+		busy = true;
+		try {
+			await onConfirm();
+			ui.closeModal();
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : 'Action failed.';
+			ui.showToast(msg, 'error');
+		} finally {
+			busy = false;
+		}
 	}
 </script>
 
@@ -26,12 +38,13 @@
 </div>
 <p style="margin:0;color:var(--ink-secondary);font-size:14px;line-height:1.55;">{message}</p>
 <div class="modal-footer">
-	<button type="button" class="btn" onclick={() => ui.closeModal()}>Cancel</button>
+	<button type="button" class="btn" disabled={busy} onclick={() => ui.closeModal()}>Cancel</button>
 	<button
 		type="button"
 		class="btn {danger ? 'btn-danger' : 'btn-primary'}"
+		disabled={busy}
 		onclick={handleConfirm}
 	>
-		{confirmLabel}
+		{busy ? 'Working...' : confirmLabel}
 	</button>
 </div>

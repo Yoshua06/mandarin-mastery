@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { workspace } from '#lib/stores/workspace.svelte';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import { speakMandarin } from '#lib/utils/speech';
+	import { isVocabDueForPractice, shuffleArray } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+
+	const workspace = getWorkspace();
+	const ui = getUi();
 
 	let deckFilter = $state('all');
 	let index = $state(0);
@@ -11,16 +14,17 @@
 	let showFrontPinyin = $state(false);
 	let shuffledOrder = $state<string[] | null>(null);
 
-	let needsPracticeCount = $derived(
-		workspace.state.vocab.filter((v) => (v.mastery || 0) < 2).length
-	);
+	let needsPracticeCount = $derived.by(() => {
+		const nowIso = new Date().toISOString();
+		return workspace.state.vocab.filter((v) => isVocabDueForPractice(v, nowIso)).length;
+	});
 
 	let deck = $derived.by(() => {
 		const nowIso = new Date().toISOString();
 		const base = workspace.state.vocab.filter((v) => {
 			if (deckFilter === 'all') return true;
 			if (deckFilter === 'needs_practice') {
-				return (v.mastery || 0) < 2 || Boolean(v.nextReview && v.nextReview <= nowIso);
+				return isVocabDueForPractice(v, nowIso);
 			}
 			return v.category === deckFilter;
 		});
@@ -33,6 +37,7 @@
 
 	let safeIndex = $derived(deck.length === 0 ? 0 : ((index % deck.length) + deck.length) % deck.length);
 	let card = $derived(deck[safeIndex] || null);
+	let nextMasteredLevel = $derived(card && (card.mastery || 0) >= 2 ? 3 : 2);
 
 	function play(text: string, slow = false) {
 		const ok = speakMandarin(text, { slow });
@@ -49,7 +54,7 @@
 		if (shuffledOrder) {
 			shuffledOrder = null;
 		} else {
-			shuffledOrder = workspace.state.vocab.map((v) => v.id).sort(() => Math.random() - 0.5);
+			shuffledOrder = shuffleArray(workspace.state.vocab.map((v) => v.id));
 		}
 		index = 0;
 		flipped = false;
@@ -72,6 +77,7 @@
 
 	onMount(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.ctrlKey || e.metaKey || e.altKey) return;
 			if (ui.hasOpenOverlay) return;
 			const tag = (document.activeElement as HTMLElement | null)?.tagName;
 			if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -81,7 +87,8 @@
 				flipCard();
 			} else if (flipped && ['1', '2', '3'].includes(e.key)) {
 				e.preventDefault();
-				void rateCurrentCard(Number(e.key) - 1);
+				const rating = e.key === '3' ? nextMasteredLevel : Number(e.key) - 1;
+				void rateCurrentCard(rating);
 			}
 		};
 		document.addEventListener('keydown', onKeyDown);
@@ -132,9 +139,10 @@
 		<div class="flashcard-meta">
 			<span style="display:inline-flex;align-items:center;gap:8px;">
 				<span>Card {safeIndex + 1} of {deck.length} · {card.category}</span>
-				<span class="mastery-dots" title="Mastery level {card.mastery || 0}/2">
+				<span class="mastery-dots" title="Mastery level {card.mastery || 0}/3">
 					<span class="mastery-dot {(card.mastery || 0) >= 1 ? 'filled' : ''}"></span>
 					<span class="mastery-dot {(card.mastery || 0) >= 2 ? 'filled' : ''}"></span>
+					<span class="mastery-dot {(card.mastery || 0) >= 3 ? 'filled' : ''}"></span>
 				</span>
 			</span>
 			<span>Shortcuts: Space = flip · 1 / 2 / 3 = rate</span>
@@ -228,8 +236,12 @@
 				<button type="button" class="btn" onclick={() => void rateCurrentCard(1)}>
 					2 · Learning (+1d)
 				</button>
-				<button type="button" class="btn btn-jade" onclick={() => void rateCurrentCard(2)}>
-					3 · Mastered (+4d)
+				<button
+					type="button"
+					class="btn btn-jade"
+					onclick={() => void rateCurrentCard(nextMasteredLevel)}
+				>
+					{nextMasteredLevel === 3 ? '3 · Easy (+10d)' : '3 · Mastered (+4d)'}
 				</button>
 			{:else}
 				<button

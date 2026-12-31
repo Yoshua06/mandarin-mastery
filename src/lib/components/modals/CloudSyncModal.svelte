@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { PUBLIC_SUPABASE_URL } from '$app/env/public';
-	import { workspace } from '#lib/stores/workspace.svelte';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+
+	const workspace = getWorkspace();
+	const ui = getUi();
 
 	let authMode = $state<'signin' | 'signup'>('signin');
 	let email = $state('');

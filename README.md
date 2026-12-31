@@ -23,7 +23,7 @@ Tailored for: **Simplified Chinese (`简体字`) · 30 min/day · Everyday Conve
 
 - **Today & 30-Min Focus Timer (`/`)**: Wall-clock accurate segmented daily timer (stays live in the sidebar/mobile bar), 12-week consistency heatmap, streak counter, and weekday action plan.
 - **Lessons & HSK 3.0 Roadmap (`/lessons`)**: Phases 0–6 with exit milestones, interactive Markdown checklists, auto-saving lesson notes, 5-tone & vocabulary audio cards, and 1-click studio launchers.
-- **Stories & Grammar (`/stories`)**: 9 original graded stories & dialogues (Phase 0 → Phase 6) with synced line-by-line `zh-CN` audio, Pinyin/English toggles, 1-click vocab saving, and comprehension quizzes, plus a 12-unit Grammar Handbook (A1–C2).
+- **Stories & Grammar (`/stories`)**: 9 original graded stories & dialogues (Phase 0 → Phase 6) with synced line-by-line `zh-CN` audio, Pinyin/English toggles, 1-click vocab saving, and comprehension quizzes, plus a 13-unit Grammar Handbook (A1–C2).
 - **Practice Studio (`/practice`)**: Interactive Pinyin Sound Chart, Blind Ear & Tone Trainer + 20 Tone-Pair Matrix (`R`/`1–4`/`Enter` hotkeys), Character & Radical Anatomy Explorer, Vocab Bank with Anki CSV export, Flashcards SRS (`Space`/`1`/`2`/`3` hotkeys), Typing Drills & In-Browser Voice Shadowing Studio.
 - **Internal Materials Vault (`/vault`)**: 11 built-in Study Handbooks + personal Markdown notes and drag-and-drop uploaded files (PDFs, audio, images, Markdown/CSV) stored in IndexedDB and synced privately via Supabase Storage (`≤ 25 MB`).
 - **30-Min Weekly Playbook (`/schedule`)**: Structured 7-day study splits across Stages A–D.

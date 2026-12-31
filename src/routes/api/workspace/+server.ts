@@ -25,7 +25,11 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 	const dbMs = (performance.now() - t0).toFixed(1);
 
 	if (error) {
-		return json({ error: error.message }, { status: 500 });
+		if (error.code === '42501') {
+			return json({ error: 'Authentication required.' }, { status: 401 });
+		}
+		console.error('get_workspace_snapshot RPC failed:', error.code, error.message);
+		return json({ error: 'Failed to load workspace snapshot.' }, { status: 500 });
 	}
 
 	return json(data, {

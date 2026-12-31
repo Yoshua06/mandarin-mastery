@@ -2,8 +2,7 @@
 	import { page } from '$app/state';
 	import { onDestroy } from 'svelte';
 	import { GRADED_STORIES, GRAMMAR_LIBRARY } from '#lib/data/learning-content';
-	import { workspace } from '#lib/stores/workspace.svelte';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import type { StoriesSubtab } from '#lib/types/domain';
 	import {
 		speakMandarin,
@@ -13,9 +12,13 @@
 	import { tagBadgeClass, uid } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
 
+	const workspace = getWorkspace();
+	const ui = getUi();
+
 	let subtab = $state<StoriesSubtab>('stories');
 	let selectedStoryId = $state(GRADED_STORIES[0].id);
-	let showPinyin = $state(true);
+	let showPinyin = $state(workspace.state.profile.showPinyinByDefault ?? true);
+	let userToggledPinyin = $state(false);
 	let showEnglish = $state(true);
 	let slowMode = $state(false);
 	let isPlayingFull = $state(false);
@@ -24,6 +27,12 @@
 
 	let grammarSearch = $state('');
 	let grammarPhaseFilter = $state('all');
+
+	$effect(() => {
+		if (workspace.hydrated && !userToggledPinyin) {
+			showPinyin = workspace.state.profile.showPinyinByDefault ?? true;
+		}
+	});
 
 	$effect(() => {
 		const tabParam = page.url.searchParams.get('tab');
@@ -36,7 +45,10 @@
 			selectedStoryId = storyParam;
 			subtab = 'stories';
 		}
-		if (phaseParam) {
+		if (
+			phaseParam &&
+			(phaseParam === 'all' || workspace.state.phases.some((p) => p.id === phaseParam))
+		) {
 			grammarPhaseFilter = phaseParam;
 		}
 	});
@@ -47,6 +59,13 @@
 
 	let story = $derived(
 		GRADED_STORIES.find((s) => s.id === selectedStoryId) || GRADED_STORIES[0]
+	);
+	let savedVocabHanzi = $derived(new Set(workspace.state.vocab.map((v) => v.hanzi)));
+	let storyVocabItems = $derived(
+		story.vocab.map((item) => ({
+			item,
+			isSaved: savedVocabHanzi.has(item.hanzi)
+		}))
 	);
 
 	let quizAnsweredCount = $derived(
@@ -271,7 +290,10 @@
 					<button
 						type="button"
 						class="btn btn-sm {showPinyin ? 'btn-jade' : ''}"
-						onclick={() => (showPinyin = !showPinyin)}
+						onclick={() => {
+							userToggledPinyin = true;
+							showPinyin = !showPinyin;
+						}}
 					>
 						Pinyin: {showPinyin ? 'ON' : 'OFF'}
 					</button>
@@ -330,7 +352,7 @@
 					Key Story Vocabulary (Save to Vocab Bank)
 				</div>
 				<div class="drawer-vocab-grid">
-					{#each story.vocab as v (v.hanzi)}
+					{#each storyVocabItems as { item: v, isSaved } (v.hanzi)}
 						<div class="drawer-vocab-item">
 							<div class="drawer-vocab-head">
 								<span class="drawer-vocab-zh" lang="zh-CN">{v.hanzi}</span>
@@ -345,13 +367,11 @@
 									</button>
 									<button
 										type="button"
-										class="btn btn-xs {workspace.state.vocab.some((ex) => ex.hanzi === v.hanzi)
-											? 'btn-jade'
-											: 'btn-primary'}"
-										disabled={workspace.state.vocab.some((ex) => ex.hanzi === v.hanzi)}
+										class="btn btn-xs {isSaved ? 'btn-jade' : 'btn-primary'}"
+										disabled={isSaved}
 										onclick={() => void saveStoryVocab(v)}
 									>
-										{workspace.state.vocab.some((ex) => ex.hanzi === v.hanzi) ? 'Saved' : '+ Save'}
+										{isSaved ? 'Saved' : '+ Save'}
 									</button>
 								</div>
 							</div>

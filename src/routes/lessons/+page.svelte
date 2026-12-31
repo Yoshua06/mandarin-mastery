@@ -1,18 +1,46 @@
 <script lang="ts">
-	import { workspace } from '#lib/stores/workspace.svelte';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import { countMarkdownCheckboxes } from '#lib/utils/markdown';
-	import { tagBadgeClass } from '#lib/utils/state-utils';
+	import { sortLessonsByCurriculum, tagBadgeClass } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
 
+	const workspace = getWorkspace();
+	const ui = getUi();
+
 	let selectedPhaseFilter = $state(workspace.state.profile.activePhaseId || 'phase-0');
+	let userPickedPhase = $state(false);
 	let lessonSearch = $state('');
 	let lessonStatusFilter = $state('all');
 	let lessonTagFilter = $state('all');
 
+	$effect(() => {
+		if (workspace.hydrated && !userPickedPhase) {
+			selectedPhaseFilter = workspace.state.profile.activePhaseId || 'phase-0';
+		}
+	});
+
+	function selectPhase(phaseId: string) {
+		userPickedPhase = true;
+		selectedPhaseFilter = phaseId;
+	}
+
 	let phaseObj = $derived(
 		selectedPhaseFilter === 'all' ? null : workspace.getPhaseById(selectedPhaseFilter) || null
 	);
+
+	let phaseTabs = $derived.by(() => {
+		const map = new Map<string, { done: number; total: number }>();
+		for (const l of workspace.state.lessons) {
+			const entry = map.get(l.phaseId) || { done: 0, total: 0 };
+			entry.total += 1;
+			if (l.status === 'completed') entry.done += 1;
+			map.set(l.phaseId, entry);
+		}
+		return workspace.state.phases.map((phase) => ({
+			phase,
+			stats: map.get(phase.id) || { done: 0, total: 0 }
+		}));
+	});
 
 	let baseList = $derived(
 		workspace.state.lessons.filter((l) =>
@@ -22,7 +50,7 @@
 
 	let filteredLessons = $derived.by(() => {
 		const q = lessonSearch.trim().toLowerCase();
-		return baseList
+		const filtered = baseList
 			.filter((l) => (lessonStatusFilter === 'all' ? true : l.status === lessonStatusFilter))
 			.filter((l) => (lessonTagFilter === 'all' ? true : (l.tags || []).includes(lessonTagFilter)))
 			.filter((l) => {
@@ -32,12 +60,11 @@
 					(l.summary || '').toLowerCase().includes(q) ||
 					(l.userNotes || '').toLowerCase().includes(q)
 				);
-			})
-			.sort((a, b) => {
-				const pa = workspace.getPhaseById(a.phaseId)?.index ?? 99;
-				const pb = workspace.getPhaseById(b.phaseId)?.index ?? 99;
-				return pa !== pb ? pa - pb : (a.order || 0) - (b.order || 0);
 			});
+		return sortLessonsByCurriculum(filtered, workspace.state.phases).map((lesson) => ({
+			lesson,
+			checks: countMarkdownCheckboxes(lesson.guide)
+		}));
 	});
 
 	let hasFilter = $derived(
@@ -96,7 +123,7 @@
 		role="tab"
 		aria-selected={selectedPhaseFilter === 'all'}
 		class="phase-tab {selectedPhaseFilter === 'all' ? 'active' : ''}"
-		onclick={() => (selectedPhaseFilter = 'all')}
+		onclick={() => selectPhase('all')}
 	>
 		<span class="phase-tab-code">All Phases</span>
 		<span class="phase-tab-meta">
@@ -104,13 +131,13 @@
 		</span>
 	</button>
 
-	{#each workspace.state.phases as p (p.id)}
+	{#each phaseTabs as { phase: p, stats } (p.id)}
 		<button
 			type="button"
 			role="tab"
 			aria-selected={selectedPhaseFilter === p.id}
 			class="phase-tab {selectedPhaseFilter === p.id ? 'active' : ''}"
-			onclick={() => (selectedPhaseFilter = p.id)}
+			onclick={() => selectPhase(p.id)}
 		>
 			<span class="phase-tab-code">
 				{p.code}
@@ -119,9 +146,7 @@
 				{/if}
 			</span>
 			<span class="phase-tab-meta">
-				{p.hsk} · {workspace.state.lessons.filter(
-					(l) => l.phaseId === p.id && l.status === 'completed'
-				).length}/{workspace.state.lessons.filter((l) => l.phaseId === p.id).length} done
+				{p.hsk} · {stats.done}/{stats.total} done
 			</span>
 		</button>
 	{/each}
@@ -222,7 +247,7 @@
 	<div class="empty-state">No lessons match your current filter.</div>
 {:else}
 	<div class="lesson-list">
-		{#each filteredLessons as l (l.id)}
+		{#each filteredLessons as { lesson: l, checks } (l.id)}
 			<!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
 			<article
 				class="lesson-card {l.status}"
@@ -254,9 +279,9 @@
 						{#each l.tags || [] as t (t)}
 							<span class="badge {tagBadgeClass(t)}">{t}</span>
 						{/each}
-						{#if countMarkdownCheckboxes(l.guide).total > 0}
+						{#if checks.total > 0}
 							<span class="badge">
-								{countMarkdownCheckboxes(l.guide).done}/{countMarkdownCheckboxes(l.guide).total} steps
+								{checks.done}/{checks.total} steps
 							</span>
 						{/if}
 						{#if l.storyId}

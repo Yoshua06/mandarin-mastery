@@ -1,9 +1,12 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { Lesson } from '#lib/types/domain';
-	import { workspace } from '#lib/stores/workspace.svelte';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import { uid } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+
+	const workspace = getWorkspace();
+	const ui = getUi();
 
 	interface Props {
 		existing?: Lesson;
@@ -11,29 +14,34 @@
 	}
 	let { existing, defaultPhaseId }: Props = $props();
 
-	let isEdit = $derived(Boolean(existing));
-	let title = $state('');
-	let phaseId = $state('phase-0');
-	let durationMin = $state(30);
-	let tagsStr = $state('Everyday');
-	let summary = $state('');
-	let guide = $state('');
-
-	$effect(() => {
-		title = existing?.title || '';
-		phaseId =
+	const initial = untrack(() => ({
+		title: existing?.title || '',
+		phaseId:
 			existing?.phaseId ||
 			(defaultPhaseId && defaultPhaseId !== 'all'
 				? defaultPhaseId
-				: workspace.state.profile.activePhaseId);
-		durationMin = existing?.durationMin || 30;
-		tagsStr = (existing?.tags || ['Everyday']).join(', ');
-		summary = existing?.summary || '';
-		guide = existing?.guide || '';
-	});
+				: workspace.state.profile.activePhaseId),
+		durationMin: existing?.durationMin || 30,
+		tagsStr: (existing?.tags || ['Everyday']).join(', '),
+		summary: existing?.summary || '',
+		guide: existing?.guide || ''
+	}));
+
+	let isEdit = $derived(Boolean(existing));
+	let title = $state(initial.title);
+	let phaseId = $state(initial.phaseId);
+	let durationMin = $state(initial.durationMin);
+	let tagsStr = $state(initial.tagsStr);
+	let summary = $state(initial.summary);
+	let guide = $state(initial.guide);
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
+		const cleanTitle = title.trim();
+		if (!cleanTitle) {
+			ui.showToast('Please enter a lesson title.', 'error');
+			return;
+		}
 		const tags = tagsStr
 			.split(',')
 			.map((s) => s.trim())
@@ -42,20 +50,23 @@
 		if (existing) {
 			await workspace.upsertLesson({
 				...existing,
-				title: title.trim(),
+				title: cleanTitle,
 				phaseId,
-				durationMin: Math.min(240, Math.max(5, Number(durationMin) || 30)),
+				durationMin: Math.min(240, Math.max(5, Math.round(Number(durationMin) || 30))),
 				tags,
 				summary: summary.trim(),
 				guide
 			});
 		} else {
+			const maxOrder = workspace.state.lessons
+				.filter((l) => l.phaseId === phaseId)
+				.reduce((max, l) => Math.max(max, Number(l.order) || 0), 0);
 			await workspace.upsertLesson({
 				id: uid('les'),
 				phaseId,
-				order: workspace.state.lessons.filter((l) => l.phaseId === phaseId).length + 1,
-				title: title.trim(),
-				durationMin: Math.min(240, Math.max(5, Number(durationMin) || 30)),
+				order: maxOrder + 1,
+				title: cleanTitle,
+				durationMin: Math.min(240, Math.max(5, Math.round(Number(durationMin) || 30))),
 				tags,
 				status: 'not_started',
 				completedAt: null,

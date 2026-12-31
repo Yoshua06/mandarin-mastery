@@ -8,13 +8,19 @@ import type {
 	WorkspaceState
 } from '#lib/types/domain';
 
+function parseSortOrder(value: unknown): number {
+	if (value == null || value === '') return 1;
+	const n = Number(value);
+	return Number.isFinite(n) ? Math.min(10_000, Math.max(0, Math.round(n))) : 1;
+}
+
 export function lessonToOp(lesson: Lesson): Extract<SyncMutationOp, { op: 'upsert_lesson' }> {
 	return {
 		op: 'upsert_lesson',
 		data: {
 			id: lesson.id,
 			phase_id: lesson.phaseId || 'phase-0',
-			sort_order: Number(lesson.order) || 1,
+			sort_order: parseSortOrder(lesson.order),
 			title: lesson.title,
 			duration_min: Math.min(240, Math.max(5, Number(lesson.durationMin) || 30)),
 			tags: Array.isArray(lesson.tags) ? [...lesson.tags] : [],
@@ -38,7 +44,7 @@ export function rowToLesson(r: Record<string, unknown>): Lesson {
 	return {
 		id: String(r.id),
 		phaseId: String(r.phase_id || 'phase-0'),
-		order: Number(r.sort_order) || 1,
+		order: parseSortOrder(r.sort_order),
 		title: String(r.title || ''),
 		durationMin: Number(r.duration_min) || 30,
 		tags: Array.isArray(r.tags) ? r.tags.map(String) : [],

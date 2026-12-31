@@ -1,7 +1,7 @@
 import type { LayoutServerLoad } from './$types';
 import type { WorkspaceSnapshotResponse } from '#lib/types/domain';
 
-export const load: LayoutServerLoad = async ({ cookies, locals }) => {
+export const load: LayoutServerLoad = async ({ locals }) => {
 	const user = await locals.getAuthUser();
 	let initialSnapshot: WorkspaceSnapshotResponse | null = null;
 
@@ -20,7 +20,6 @@ export const load: LayoutServerLoad = async ({ cookies, locals }) => {
 	}
 
 	return {
-		cookies: cookies.getAll(),
 		authUser: user,
 		initialSnapshot
 	};

@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
-	import { workspace } from '#lib/stores/workspace.svelte';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { untrack } from 'svelte';
+	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import { getFileRecord, saveFileRecord } from '#lib/sync/indexeddb';
 	import {
 		downloadFileFromSupabaseStorage,
@@ -10,6 +9,9 @@
 	import { renderMarkdown } from '#lib/utils/markdown';
 	import { formatBytes, uid } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+
+	const workspace = getWorkspace();
+	const ui = getUi();
 
 	interface Props {
 		materialId: string;
@@ -26,32 +28,42 @@
 	let fileSize = $state(0);
 	let fileMime = $state('');
 
-	function cleanupObjectUrl() {
+	// Track only file-identity fields so editing title/favorite doesn't re-download remote binaries
+	let fileKey = $derived(
+		material && material.type === 'Uploaded File'
+			? `${material.id}|${material.fileId || ''}|${material.storagePath || ''}`
+			: ''
+	);
+
+	$effect(() => {
+		const key = fileKey;
+		let cancelled = false;
+		let localUrl: string | null = null;
+
 		if (objectUrl) {
 			URL.revokeObjectURL(objectUrl);
 			objectUrl = null;
 		}
-	}
-
-	onDestroy(cleanupObjectUrl);
-
-	$effect(() => {
-		const m = material;
-		cleanupObjectUrl();
 		signedStreamUrl = null;
 		textPreview = null;
 		errorMsg = '';
+		loading = false;
 
+		if (!key) return;
+
+		const m = untrack(() => material);
 		if (!m || m.type !== 'Uploaded File') return;
 
 		loading = true;
 		(async () => {
 			try {
 				let record = m.fileId ? await getFileRecord(m.fileId) : null;
+				if (cancelled) return;
+
 				const mime = m.fileMime || record?.mimeType || '';
 				const name = m.fileName || record?.name || m.title;
 
-				// For large remote audio/PDF files not cached locally, use fast signed URL streaming!
+				// For large remote audio/PDF files not cached locally, use fast signed URL streaming
 				if (
 					(!record || !record.blob) &&
 					m.storagePath &&
@@ -59,7 +71,9 @@
 					(mime.startsWith('audio/') || mime === 'application/pdf') &&
 					(m.fileSize || 0) > 2 * 1024 * 1024
 				) {
-					signedStreamUrl = await fetchSignedStorageUrl(m.storagePath);
+					const signed = await fetchSignedStorageUrl(m.storagePath);
+					if (cancelled) return;
+					signedStreamUrl = signed;
 					fileName = name;
 					fileSize = m.fileSize || 0;
 					fileMime = mime;
@@ -70,6 +84,7 @@
 					const sb = workspace.getSupabaseClient();
 					if (sb) {
 						const blob = await downloadFileFromSupabaseStorage(sb, m.storagePath);
+						if (cancelled) return;
 						record = await saveFileRecord({
 							id: m.fileId || uid('file'),
 							name,
@@ -80,28 +95,59 @@
 					}
 				}
 
+				if (cancelled) return;
+
 				if (!record || !record.blob) {
 					errorMsg =
 						'File binary not found locally. Sign in to Supabase Cloud if it was uploaded on another device.';
 					return;
 				}
 
-				fileName = record.name;
-				fileSize = record.size;
-				fileMime = record.mimeType || '';
-				const url = URL.createObjectURL(record.blob);
-				objectUrl = url;
+				const resolvedName = record.name;
+				const resolvedMime = record.mimeType || record.blob.type || '';
+				const lower = resolvedName.toLowerCase();
 
-				const lower = fileName.toLowerCase();
-				if (fileMime.startsWith('text/') || /\.(md|txt|csv|json)$/.test(lower)) {
-					textPreview = await record.blob.text();
+				fileName = resolvedName;
+				fileSize = record.size;
+				fileMime = resolvedMime;
+
+				// Re-wrap PDF blobs with explicit application/pdf MIME so browsers never sniff HTML/JS in iframe
+				const previewBlob =
+					resolvedMime === 'application/pdf' || lower.endsWith('.pdf')
+						? new Blob([record.blob], { type: 'application/pdf' })
+						: record.blob;
+
+				localUrl = URL.createObjectURL(previewBlob);
+				if (cancelled) {
+					URL.revokeObjectURL(localUrl);
+					localUrl = null;
+					return;
+				}
+				objectUrl = localUrl;
+
+				if (
+					(resolvedMime.startsWith('text/') && resolvedMime !== 'text/html') ||
+					/\.(md|txt|csv|json)$/.test(lower)
+				) {
+					const text = await record.blob.text();
+					if (!cancelled) textPreview = text;
 				}
 			} catch (err) {
-				errorMsg = err instanceof Error ? err.message : 'Unable to load file preview.';
+				if (!cancelled) {
+					errorMsg = err instanceof Error ? err.message : 'Unable to load file preview.';
+				}
 			} finally {
-				loading = false;
+				if (!cancelled) loading = false;
 			}
 		})();
+
+		return () => {
+			cancelled = true;
+			if (localUrl) {
+				URL.revokeObjectURL(localUrl);
+				if (objectUrl === localUrl) objectUrl = null;
+			}
+		};
 	});
 
 	let activeUrl = $derived(objectUrl || signedStreamUrl);

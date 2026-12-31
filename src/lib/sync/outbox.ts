@@ -4,10 +4,10 @@ import type {
 	WorkspaceSnapshotResponse,
 	WorkspaceState
 } from '#lib/types/domain';
-import { hydrateSeedMetadata } from '#lib/utils/state-utils';
+import { hydrateSeedMetadata, sortLessonsByCurriculum } from '#lib/utils/state-utils';
 import { rowToLesson, rowToMaterial, rowToStudyLog, rowToVocab } from './mapper';
 
-function opEntityKey(op: SyncMutationOp): string {
+export function opEntityKey(op: SyncMutationOp): string {
 	switch (op.op) {
 		case 'upsert_workspace':
 			return 'workspace';
@@ -102,6 +102,8 @@ export function applyWorkspaceSnapshot(
 
 	if (snapshot.mode === 'full') {
 		const ws = snapshot.workspace;
+		const phases =
+			Array.isArray(ws?.phases) && ws.phases.length > 0 ? ws.phases : structuredClone(PHASES);
 		const fullState: WorkspaceState = {
 			curriculumVersion: ws?.curriculum_version || CURRICULUM_VERSION,
 			profile: {
@@ -113,11 +115,8 @@ export function applyWorkspaceSnapshot(
 				theme: 'light',
 				...(ws?.profile || {})
 			},
-			phases:
-				Array.isArray(ws?.phases) && ws.phases.length > 0
-					? ws.phases
-					: structuredClone(PHASES),
-			lessons: (snapshot.lessons || []).map(rowToLesson),
+			phases,
+			lessons: sortLessonsByCurriculum((snapshot.lessons || []).map(rowToLesson), phases),
 			materials: (snapshot.materials || []).map(rowToMaterial),
 			vocab: (snapshot.vocab || []).map(rowToVocab),
 			studyLogs: (snapshot.study_logs || []).map(rowToStudyLog),
@@ -129,9 +128,20 @@ export function applyWorkspaceSnapshot(
 	}
 
 	// Incremental delta merge: only touch rows returned since last cursor + remove tombstones
+	const nextPhases =
+		snapshot.workspace &&
+		Array.isArray(snapshot.workspace.phases) &&
+		snapshot.workspace.phases.length > 0
+			? snapshot.workspace.phases
+			: current.phases;
+
 	const next: WorkspaceState = {
 		...current,
-		lessons: upsertById(current.lessons, (snapshot.lessons || []).map(rowToLesson), false),
+		phases: nextPhases,
+		lessons: sortLessonsByCurriculum(
+			upsertById(current.lessons, (snapshot.lessons || []).map(rowToLesson), false),
+			nextPhases
+		),
 		materials: upsertById(current.materials, (snapshot.materials || []).map(rowToMaterial), true),
 		vocab: upsertById(current.vocab, (snapshot.vocab || []).map(rowToVocab), true),
 		studyLogs: upsertById(current.studyLogs, (snapshot.study_logs || []).map(rowToStudyLog), true),
@@ -141,9 +151,6 @@ export function applyWorkspaceSnapshot(
 	if (snapshot.workspace) {
 		next.curriculumVersion = snapshot.workspace.curriculum_version || next.curriculumVersion;
 		next.profile = { ...next.profile, ...(snapshot.workspace.profile || {}) };
-		if (Array.isArray(snapshot.workspace.phases) && snapshot.workspace.phases.length > 0) {
-			next.phases = snapshot.workspace.phases;
-		}
 	}
 
 	if (snapshot.tombstones && snapshot.tombstones.length > 0) {
@@ -174,6 +181,23 @@ export interface RealtimeRowChange {
 	eventType: 'INSERT' | 'UPDATE' | 'DELETE';
 	newRow: Record<string, unknown> | null;
 	oldRow: Record<string, unknown> | null;
+}
+
+export function realtimeChangeEntityKey(change: RealtimeRowChange): string | null {
+	if (change.table === 'user_workspaces') return 'workspace';
+	const rawId = change.eventType === 'DELETE' ? change.oldRow?.id : change.newRow?.id;
+	if (!rawId) return null;
+	const id = String(rawId);
+	switch (change.table) {
+		case 'lessons':
+			return `lesson:${id}`;
+		case 'materials':
+			return `material:${id}`;
+		case 'vocab_items':
+			return `vocab:${id}`;
+		case 'study_logs':
+			return `study_log:${id}`;
+	}
 }
 
 /**
@@ -209,7 +233,7 @@ export function applyRealtimeRowChange(
 			if (id) next.lessons = current.lessons.filter((l) => l.id !== id);
 		} else if (change.newRow) {
 			const mapped = rowToLesson(change.newRow);
-			next.lessons = upsertById(current.lessons, [mapped], false);
+			next.lessons = sortLessonsByCurriculum(upsertById(current.lessons, [mapped], false), next.phases);
 			hydrateSeedMetadata(next);
 		}
 		return next;

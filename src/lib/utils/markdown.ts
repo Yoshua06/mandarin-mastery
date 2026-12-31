@@ -9,8 +9,11 @@ export function escapeHtml(str = ''): string {
 		.replace(/'/g, '&#39;');
 }
 
+const CHECKBOX_LINE_RE = /^(\s*[-*]\s+\[)([ xX])(\]\s+)(.+)$/;
+
 function renderInline(text: string): string {
-	let out = escapeHtml(text);
+	// Strip null bytes so placeholder tokens can never collide with user input
+	let out = escapeHtml(text.replace(/\0/g, ''));
 
 	const codeSpans: string[] = [];
 	out = out.replace(/`([^`]+)`/g, (_, code) => {
@@ -19,13 +22,21 @@ function renderInline(text: string): string {
 		return `\u0000CODE${idx}\u0000`;
 	});
 
-	out = out.replace(
-		/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-		'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
-	);
+	// Extract links before emphasis passes so URLs containing '*' are never corrupted
+	const links: string[] = [];
+	out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label: string, url: string) => {
+		const formattedLabel = label
+			.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+			.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+		const idx = links.length;
+		links.push(`<a href="${url}" target="_blank" rel="noopener noreferrer">${formattedLabel}</a>`);
+		return `\u0000LINK${idx}\u0000`;
+	});
+
 	out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 	out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
 
+	out = out.replace(/\u0000LINK(\d+)\u0000/g, (_, idx) => links[Number(idx)] || '');
 	out = out.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeSpans[Number(idx)] || '');
 	return out;
 }
@@ -64,8 +75,8 @@ export function renderMarkdown(md = '', { interactiveChecks = false } = {}): str
 			r
 				.replace(/^\|/, '')
 				.replace(/\|$/, '')
-				.split('|')
-				.map((c) => c.trim());
+				.split(/(?<!\\)\|/)
+				.map((c) => c.replace(/\\\|/g, '|').trim());
 		const header = parseCells(rows[0]);
 		const bodyStart = rows.length > 1 && /^[\s|:-]+$/.test(rows[1]) ? 2 : 1;
 		const bodyRows = rows.slice(bodyStart).map(parseCells);
@@ -113,10 +124,10 @@ export function renderMarkdown(md = '', { interactiveChecks = false } = {}): str
 			closeTable();
 		}
 
-		const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+		const hMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
 		if (hMatch) {
 			closeList();
-			const level = Math.min(hMatch[1].length + 1, 5);
+			const level = Math.min(hMatch[1].length + 1, 6);
 			html.push(`<h${level}>${renderInline(hMatch[2])}</h${level}>`);
 			continue;
 		}
@@ -127,17 +138,17 @@ export function renderMarkdown(md = '', { interactiveChecks = false } = {}): str
 			continue;
 		}
 
-		const checkMatch = trimmed.match(/^[-*]\s+\[([ xX])\]\s+(.+)$/);
+		const checkMatch = line.match(CHECKBOX_LINE_RE);
 		if (checkMatch) {
 			ensureList('ul');
-			const isChecked = checkMatch[1].toLowerCase() === 'x';
+			const isChecked = checkMatch[2].toLowerCase() === 'x';
 			const idx = checkIdx++;
 			if (interactiveChecks) {
 				html.push(
 					`<li class="md-check ${isChecked ? 'is-done' : ''}">` +
 						`<label class="md-check-label">` +
 						`<input type="checkbox" class="md-check-input" data-check-index="${idx}" ${isChecked ? 'checked' : ''} />` +
-						`<span class="md-check-text">${renderInline(checkMatch[2])}</span>` +
+						`<span class="md-check-text">${renderInline(checkMatch[4])}</span>` +
 						`</label>` +
 						`</li>`
 				);
@@ -145,7 +156,7 @@ export function renderMarkdown(md = '', { interactiveChecks = false } = {}): str
 				html.push(
 					`<li class="md-check ${isChecked ? 'is-done' : ''}">` +
 						`<span class="md-check-box ${isChecked ? 'checked' : ''}">${isChecked ? '✓' : ''}</span>` +
-						`<span class="md-check-text">${renderInline(checkMatch[2])}</span>` +
+						`<span class="md-check-text">${renderInline(checkMatch[4])}</span>` +
 						`</li>`
 				);
 			}
@@ -198,10 +209,10 @@ export function countMarkdownCheckboxes(md = ''): { done: number; total: number 
 			continue;
 		}
 		if (inCode) continue;
-		const m = line.trim().match(/^[-*]\s+\[([ xX])\]\s+(.+)$/);
+		const m = line.match(CHECKBOX_LINE_RE);
 		if (m) {
 			total++;
-			if (m[1].toLowerCase() === 'x') done++;
+			if (m[2].toLowerCase() === 'x') done++;
 		}
 	}
 	return { done, total };
@@ -219,11 +230,11 @@ export function toggleMarkdownCheckbox(md = '', targetIndex = 0): string {
 				return line;
 			}
 			if (inCode) return line;
-			const m = line.match(/^(\s*[-*]\s+\[)([ xX])(\]\s+.*)$/);
+			const m = line.match(CHECKBOX_LINE_RE);
 			if (!m) return line;
 			if (seen++ === targetIndex) {
 				const nextMark = m[2].toLowerCase() === 'x' ? ' ' : 'x';
-				return `${m[1]}${nextMark}${m[3]}`;
+				return `${m[1]}${nextMark}${m[3]}${m[4]}`;
 			}
 			return line;
 		})

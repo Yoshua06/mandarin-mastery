@@ -2,11 +2,13 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { GRADED_STORIES } from '#lib/data/learning-content';
-	import { workspace } from '#lib/stores/workspace.svelte';
-	import { focusTimer } from '#lib/stores/timer.svelte';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getFocusTimer, getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import { stopMandarinSpeech } from '#lib/utils/speech';
 	import Icon from './Icon.svelte';
+
+	const workspace = getWorkspace();
+	const focusTimer = getFocusTimer();
+	const ui = getUi();
 
 	let pathname = $derived(page.url.pathname);
 
@@ -258,6 +260,7 @@
 	type="button"
 	class="sidebar-backdrop {ui.mobileSidebarOpen ? 'open' : ''}"
 	aria-label="Close navigation menu"
+	aria-hidden={!ui.mobileSidebarOpen}
 	tabindex={ui.mobileSidebarOpen ? 0 : -1}
 	onclick={() => ui.closeMobileSidebar()}
 ></button>

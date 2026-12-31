@@ -1,30 +1,38 @@
 <script lang="ts">
-	import { workspace } from '#lib/stores/workspace.svelte';
-	import { focusTimer } from '#lib/stores/timer.svelte';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { untrack } from 'svelte';
+	import { getFocusTimer, getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import { todayIso } from '#lib/utils/state-utils';
+	import { isValidCalendarDate } from '#lib/utils/validation';
 	import Icon from '#lib/components/Icon.svelte';
+
+	const workspace = getWorkspace();
+	const focusTimer = getFocusTimer();
+	const ui = getUi();
 
 	interface Props {
 		defaultMinutes?: number;
 	}
 	let { defaultMinutes }: Props = $props();
 
-	let date = $state(todayIso());
-	let minutes = $state(30);
-	let phaseId = $state('phase-0');
-	let note = $state('');
+	const initial = untrack(() => ({
+		minutes: defaultMinutes || workspace.state.profile.dailyGoalMin || 30,
+		phaseId: workspace.state.profile.activePhaseId || 'phase-0'
+	}));
 
-	$effect(() => {
-		minutes = defaultMinutes || workspace.state.profile.dailyGoalMin || 30;
-		phaseId = workspace.state.profile.activePhaseId || 'phase-0';
-	});
+	let date = $state(todayIso());
+	let minutes = $state(initial.minutes);
+	let phaseId = $state(initial.phaseId);
+	let note = $state('');
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
+		if (!isValidCalendarDate(date)) {
+			ui.showToast('Please select a valid study date.', 'error');
+			return;
+		}
 		await workspace.addStudyLog({
 			date,
-			minutes: Math.min(1440, Math.max(1, Number(minutes) || 30)),
+			minutes: Math.min(1440, Math.max(1, Math.round(Number(minutes) || 30))),
 			phaseId,
 			note
 		});

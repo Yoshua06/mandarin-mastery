@@ -1,13 +1,19 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { onDestroy } from 'svelte';
 	import { GRADED_STORIES } from '#lib/data/learning-content';
-	import { workspace } from '#lib/stores/workspace.svelte';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import type { LessonStatus } from '#lib/types/domain';
 	import { countMarkdownCheckboxes, renderMarkdown } from '#lib/utils/markdown';
 	import { speakMandarin } from '#lib/utils/speech';
 	import { tagBadgeClass } from '#lib/utils/state-utils';
 	import Icon, { type IconName } from './Icon.svelte';
+
+	const workspace = getWorkspace();
+	const ui = getUi();
+
+	let drawerPanelEl: HTMLDivElement | undefined = $state();
+	let previouslyFocusedEl: HTMLElement | null = null;
 
 	let lesson = $derived(
 		ui.activeDrawerLessonId
@@ -72,27 +78,47 @@
 
 	let selectedMaterialToAttach = $state('');
 	let draftNotes = $state('');
-	let saveIndicator = $state('Auto-saved');
+	let notesDirty = $state(false);
 	let notesDebounce: ReturnType<typeof setTimeout> | null = null;
 	let loadedLessonId = $state<string | null>(null);
 
+	let saveIndicator = $derived.by(() => {
+		if (notesDirty) return 'Saving...';
+		if (!workspace.authUser) return 'Saved locally';
+		if (workspace.syncStatus === 'offline') return 'Saved locally (offline)';
+		if (workspace.syncStatus === 'syncing') return 'Syncing to Supabase...';
+		if (workspace.syncStatus === 'error') return 'Saved locally (sync pending)';
+		return 'Auto-saved to Supabase';
+	});
+
 	$effect(() => {
 		if (lesson && lesson.id !== loadedLessonId) {
+			if (!loadedLessonId && typeof document !== 'undefined') {
+				previouslyFocusedEl = document.activeElement as HTMLElement | null;
+			}
 			flushNotes();
 			loadedLessonId = lesson.id;
 			draftNotes = lesson.userNotes || '';
+			notesDirty = false;
 			selectedMaterialToAttach = '';
-			saveIndicator = workspace.authUser ? 'Auto-saved to Supabase' : 'Auto-saved locally';
+			queueMicrotask(() => drawerPanelEl?.focus());
 		} else if (!lesson && loadedLessonId) {
 			flushNotes();
 			loadedLessonId = null;
+			previouslyFocusedEl?.focus?.();
+			previouslyFocusedEl = null;
 		}
+	});
+
+	onDestroy(() => {
+		flushNotes();
 	});
 
 	function flushNotes() {
 		if (!notesDebounce || !loadedLessonId) return;
 		clearTimeout(notesDebounce);
 		notesDebounce = null;
+		notesDirty = false;
 		const id = loadedLessonId;
 		const notes = draftNotes;
 		void workspace.updateLessonNotes(id, notes);
@@ -101,14 +127,14 @@
 	function handleNotesInput(e: Event) {
 		const target = e.currentTarget as HTMLTextAreaElement;
 		draftNotes = target.value;
-		saveIndicator = 'Saving...';
+		notesDirty = true;
 		if (notesDebounce) clearTimeout(notesDebounce);
 		const targetLessonId = lesson?.id;
 		notesDebounce = setTimeout(async () => {
 			notesDebounce = null;
+			notesDirty = false;
 			if (!targetLessonId) return;
 			await workspace.updateLessonNotes(targetLessonId, draftNotes);
-			saveIndicator = workspace.authUser ? 'Synced to Supabase' : 'Saved locally';
 		}, 450);
 	}
 
@@ -202,7 +228,15 @@
 			if (e.target === e.currentTarget) closeDrawer();
 		}}
 	>
-		<div class="drawer-panel" id="drawer-panel" role="dialog" aria-modal="true" aria-label="Lesson workspace">
+		<div
+			class="drawer-panel"
+			id="drawer-panel"
+			role="dialog"
+			aria-modal="true"
+			aria-label="Lesson workspace"
+			tabindex="-1"
+			bind:this={drawerPanelEl}
+		>
 			<div class="drawer-header">
 				<div style="min-width:0;flex:1;">
 					<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">

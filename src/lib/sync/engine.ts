@@ -11,6 +11,16 @@ import type { RealtimeRowChange } from './outbox';
 
 const STORAGE_BUCKET = 'learning-materials';
 const MAX_BATCH_OPS = 400;
+const MAX_KEEPALIVE_BYTES = 60 * 1024; // Browsers cap keepalive fetch body at 64 KiB
+
+export class SyncHttpError extends Error {
+	status: number;
+	constructor(message: string, status: number) {
+		super(message);
+		this.name = 'SyncHttpError';
+		this.status = status;
+	}
+}
 
 export interface MutationFlushResult {
 	applied: number;
@@ -32,7 +42,7 @@ export async function fetchWorkspaceSnapshotApi(
 	});
 	const body = await res.json().catch(() => ({}));
 	if (!res.ok) {
-		throw new Error(body?.error || `Workspace fetch failed (${res.status})`);
+		throw new SyncHttpError(body?.error || `Workspace fetch failed (${res.status})`, res.status);
 	}
 	return {
 		snapshot: body as WorkspaceSnapshotResponse,
@@ -54,16 +64,19 @@ export async function flushMutationsApi(
 
 	for (let i = 0; i < ops.length; i += MAX_BATCH_OPS) {
 		const chunk = ops.slice(i, i + MAX_BATCH_OPS);
+		const payload = JSON.stringify({ ops: chunk });
+		// Only pass keepalive when serialized payload fits comfortably inside the 64 KiB browser limit
+		const useKeepalive = keepalive && new TextEncoder().encode(payload).byteLength <= MAX_KEEPALIVE_BYTES;
 		const res = await fetch('/api/workspace/mutations', {
 			method: 'POST',
 			credentials: 'same-origin',
-			keepalive,
+			keepalive: useKeepalive,
 			headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-			body: JSON.stringify({ ops: chunk })
+			body: payload
 		});
 		const body = await res.json().catch(() => ({}));
 		if (!res.ok) {
-			throw new Error(body?.error || `Mutation sync failed (${res.status})`);
+			throw new SyncHttpError(body?.error || `Mutation sync failed (${res.status})`, res.status);
 		}
 		totalApplied += Number(body?.applied) || chunk.length;
 		if (body?.server_time) lastServerTime = String(body.server_time);
@@ -112,7 +125,7 @@ export async function fetchSignedStorageUrl(storagePath: string): Promise<string
 	});
 	const body = await res.json().catch(() => ({}));
 	if (!res.ok || !body?.signedUrl) {
-		throw new Error(body?.error || 'Could not obtain signed storage URL.');
+		throw new SyncHttpError(body?.error || 'Could not obtain signed storage URL.', res.status);
 	}
 	return String(body.signedUrl);
 }
@@ -142,6 +155,7 @@ export function subscribeRealtimeDeltas(
 	callbacks: {
 		onRowChange: (change: RealtimeRowChange) => void;
 		onSubscribed?: (isReconnect: boolean) => void;
+		onDisconnected?: () => void;
 	}
 ): RealtimeChannel {
 	let hasSubscribedOnce = false;
@@ -179,6 +193,8 @@ export function subscribeRealtimeDeltas(
 			const isReconnect = hasSubscribedOnce;
 			hasSubscribedOnce = true;
 			callbacks.onSubscribed?.(isReconnect);
+		} else if (status === 'CLOSED' || status === 'TIMED_OUT' || status === 'CHANNEL_ERROR') {
+			callbacks.onDisconnected?.();
 		}
 	});
 

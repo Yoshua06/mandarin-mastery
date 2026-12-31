@@ -1,4 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import { GRADED_STORIES, GRAMMAR_LIBRARY } from '../src/lib/data/learning-content';
+import {
+	INITIAL_LESSONS,
+	INITIAL_MATERIALS,
+	INITIAL_VOCAB,
+	PHASES
+} from '../src/lib/data/seed-data';
 import {
 	buildVocabAnkiCsv,
 	calculateStreak,
@@ -7,10 +14,14 @@ import {
 	formatClock,
 	getMinutesForDate,
 	getTotalStudyMinutes,
+	isVocabDueForPractice,
+	migrateStateIfNeeded,
+	shuffleArray,
 	stageIdForPhase,
-	todayIso
+	todayIso,
+	uid
 } from '../src/lib/utils/state-utils';
-import type { StudyLog, VocabItem } from '../src/lib/types/domain';
+import type { StudyLog, VocabItem, WorkspaceState } from '../src/lib/types/domain';
 
 describe('state-utils', () => {
 	test('formatClock formats mm:ss accurately and clamps negatives', () => {
@@ -61,6 +72,51 @@ describe('state-utils', () => {
 		expect(computeNextReviewIso(3, base)).toBe('2027-01-09T00:00:00.000Z');
 	});
 
+	test('isVocabDueForPractice unifies mastery < 2 and due nextReview checks', () => {
+		const now = '2026-12-30T12:00:00.000Z';
+		const base: VocabItem = {
+			id: 'v1',
+			hanzi: '你好',
+			pinyin: 'nǐ hǎo',
+			tones: '3+3',
+			meaning: 'Hello',
+			category: 'Everyday',
+			phaseId: 'phase-0',
+			example: '',
+			exampleEn: '',
+			mastery: 2,
+			nextReview: '2027-01-05T00:00:00.000Z'
+		};
+		expect(isVocabDueForPractice(base, now)).toBe(false);
+		expect(isVocabDueForPractice({ ...base, nextReview: '2026-12-29T00:00:00.000Z' }, now)).toBe(
+			true
+		);
+		expect(isVocabDueForPractice({ ...base, mastery: 1 }, now)).toBe(true);
+	});
+
+	test('uid generates unique IDs and shuffleArray preserves elements without mutating input', () => {
+		const ids = new Set(Array.from({ length: 100 }, () => uid('item')));
+		expect(ids.size).toBe(100);
+
+		const original = [1, 2, 3, 4, 5, 6, 7, 8];
+		const shuffled = shuffleArray(original);
+		expect(original).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+		expect([...shuffled].sort((a, b) => a - b)).toEqual(original);
+	});
+
+	test('migrateStateIfNeeded safely handles partial legacy objects missing arrays', () => {
+		const legacy = {
+			curriculumVersion: 1,
+			profile: { activePhaseId: 'phase-1' },
+			phases: [],
+			lessons: []
+		} as unknown as WorkspaceState;
+		expect(migrateStateIfNeeded(legacy)).toBe(true);
+		expect(legacy.vocab.length).toBeGreaterThan(0);
+		expect(legacy.materials.length).toBeGreaterThan(0);
+		expect(Array.isArray(legacy.studyLogs)).toBe(true);
+	});
+
 	test('buildVocabAnkiCsv emits UTF-8 BOM and properly escapes quotes', () => {
 		const vocab: VocabItem[] = [
 			{
@@ -80,5 +136,26 @@ describe('state-utils', () => {
 		const csv = buildVocabAnkiCsv(vocab);
 		expect(csv.startsWith('\uFEFFHanzi,Pinyin,Meaning,Example,ExampleEn,Tags\n')).toBe(true);
 		expect(csv).toContain('"你好","nǐ hǎo","Hello, ""hi""","你好！","Hello!","Everyday"');
+	});
+
+	test('curriculum data has zero dangling IDs and every phase 0-6 has lessons, stories, grammar, and vocab', () => {
+		const phaseIds = new Set(PHASES.map((p) => p.id));
+		const matIds = new Set(INITIAL_MATERIALS.map((m) => m.id));
+		const vocabIds = new Set(INITIAL_VOCAB.map((v) => v.id));
+		const storyIds = new Set(GRADED_STORIES.map((s) => s.id));
+
+		for (const l of INITIAL_LESSONS) {
+			expect(phaseIds.has(l.phaseId)).toBe(true);
+			if (l.storyId) expect(storyIds.has(l.storyId)).toBe(true);
+			for (const mid of l.materialIds) expect(matIds.has(mid)).toBe(true);
+			for (const vid of l.vocabIds) expect(vocabIds.has(vid)).toBe(true);
+		}
+
+		for (const p of PHASES) {
+			expect(INITIAL_LESSONS.some((l) => l.phaseId === p.id)).toBe(true);
+			expect(GRADED_STORIES.some((s) => s.phaseId === p.id)).toBe(true);
+			expect(GRAMMAR_LIBRARY.some((g) => g.phaseId === p.id)).toBe(true);
+			expect(INITIAL_VOCAB.some((v) => v.phaseId === p.id)).toBe(true);
+		}
 	});
 });

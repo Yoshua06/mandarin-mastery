@@ -1,16 +1,25 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { WEEKLY_SCHEDULES } from '#lib/data/seed-data';
-	import { workspace } from '#lib/stores/workspace.svelte';
+	import { getWorkspace } from '#lib/stores/context.svelte';
 	import { stageIdForPhase } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+
+	const workspace = getWorkspace();
 
 	const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 	const stages = Object.values(WEEKLY_SCHEDULES);
 
 	let scheduleStageId = $state(stageIdForPhase(workspace.state.profile.activePhaseId || 'phase-0'));
+	let userPickedStage = $state(false);
 	let stage = $derived(WEEKLY_SCHEDULES[scheduleStageId] || WEEKLY_SCHEDULES['stage-a']);
 	let todayName = $derived(DAY_NAMES[new Date().getDay()]);
+
+	$effect(() => {
+		if (workspace.hydrated && !userPickedStage) {
+			scheduleStageId = stageIdForPhase(workspace.state.profile.activePhaseId || 'phase-0');
+		}
+	});
 </script>
 
 <svelte:head>
@@ -39,7 +48,10 @@
 			role="tab"
 			aria-selected={scheduleStageId === st.id}
 			class="phase-tab {scheduleStageId === st.id ? 'active' : ''}"
-			onclick={() => (scheduleStageId = st.id)}
+			onclick={() => {
+				userPickedStage = true;
+				scheduleStageId = st.id;
+			}}
 		>
 			<span class="phase-tab-code">{st.label}</span>
 			<span class="phase-tab-meta">{st.subtitle}</span>

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { workspace } from '#lib/stores/workspace.svelte';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import type { PracticeSubtab } from '#lib/types/domain';
 	import { downloadBlob } from '#lib/utils/download';
 	import { stopMandarinSpeech } from '#lib/utils/speech';
@@ -13,6 +12,9 @@
 	import VocabBankTab from '#lib/components/practice/VocabBankTab.svelte';
 	import FlashcardsTab from '#lib/components/practice/FlashcardsTab.svelte';
 	import TypingVoiceTab from '#lib/components/practice/TypingVoiceTab.svelte';
+
+	const workspace = getWorkspace();
+	const ui = getUi();
 
 	const VALID_TABS: PracticeSubtab[] = [
 		'pinyin',

@@ -20,7 +20,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	const { data, error } = await locals.supabase.auth.signUp(parsed.data);
 	if (error) {
-		return json({ error: error.message }, { status: error.status || 400 });
+		const status = error.status && error.status >= 400 && error.status < 600 ? error.status : 400;
+		return json({ error: error.message }, { status });
 	}
 
 	return json(

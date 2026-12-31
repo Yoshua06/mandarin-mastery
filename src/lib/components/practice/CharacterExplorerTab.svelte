@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { CHARACTER_ANATOMY, CHARACTER_RADICALS } from '#lib/data/learning-content';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getUi } from '#lib/stores/context.svelte';
 	import { speakMandarin } from '#lib/utils/speech';
 	import Icon from '#lib/components/Icon.svelte';
 
+	const ui = getUi();
 	let mode = $state<'anatomy' | 'radicals'>('anatomy');
 	let search = $state('');
 

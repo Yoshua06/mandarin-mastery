@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { PINYIN_GROUPS } from '#lib/data/learning-content';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getUi } from '#lib/stores/context.svelte';
 	import { speakMandarin } from '#lib/utils/speech';
 	import Icon from '#lib/components/Icon.svelte';
 
+	const ui = getUi();
 	let slowMode = $state(false);
 
 	function play(zh: string) {

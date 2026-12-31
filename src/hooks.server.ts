@@ -5,6 +5,8 @@ import type { Database } from '#lib/types/database';
 import type { AuthUserInfo } from './app';
 
 export const handle: Handle = async ({ event, resolve }) => {
+	const authResponseHeaders = new Map<string, string>();
+
 	event.locals.supabase = createServerClient<Database>(
 		PUBLIC_SUPABASE_URL,
 		PUBLIC_SUPABASE_PUBLISHABLE_KEY,
@@ -15,8 +17,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 					cookiesToSet.forEach(({ name, value, options }) => {
 						event.cookies.set(name, value, { ...options, path: '/' });
 					});
-					if (headers && Object.keys(headers).length > 0) {
-						event.setHeaders(headers);
+					if (headers) {
+						for (const [key, value] of Object.entries(headers)) {
+							if (value) authResponseHeaders.set(key.toLowerCase(), value);
+						}
 					}
 				}
 			}
@@ -56,11 +60,33 @@ export const handle: Handle = async ({ event, resolve }) => {
 		}
 	});
 
+	// Apply headers emitted by @supabase/ssr during session refresh/sign-in/sign-out
+	for (const [key, value] of authResponseHeaders.entries()) {
+		if (!response.headers.has(key)) {
+			response.headers.set(key, value);
+		}
+	}
+
+	// Ensure authenticated SSR pages and API responses are never cached by shared proxies/CDNs
+	if (cachedUser) {
+		if (!response.headers.has('cache-control')) {
+			response.headers.set('Cache-Control', 'private, no-store');
+		}
+		const existingVary = response.headers.get('vary');
+		if (!existingVary) {
+			response.headers.set('Vary', 'Cookie');
+		} else if (!existingVary.toLowerCase().includes('cookie')) {
+			response.headers.set('Vary', `${existingVary}, Cookie`);
+		}
+	}
+
 	// Production security headers (microphone=(self) kept for built-in Voice Shadowing Studio)
 	response.headers.set('X-Content-Type-Options', 'nosniff');
 	response.headers.set('X-Frame-Options', 'SAMEORIGIN');
 	response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
 	response.headers.set('Permissions-Policy', 'camera=(), geolocation=(), microphone=(self)');
+	response.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+	response.headers.set('X-Permitted-Cross-Domain-Policies', 'none');
 
 	return response;
 };

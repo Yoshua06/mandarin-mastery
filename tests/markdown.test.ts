@@ -47,4 +47,26 @@ describe('markdown renderer & checklists', () => {
 		expect(toggled).toContain('- [x] Step 3');
 		expect(toggled).toContain('```md\n- [ ] Not a real step\n```');
 	});
+
+	test('renderMarkdown preserves asterisks inside URLs and resists null-byte placeholder injection', () => {
+		const md = '[Docs](https://example.com/path/*foo*/*bar*) and \u0000CODE0\u0000 with `code`';
+		const html = renderMarkdown(md);
+		expect(html).toContain('href="https://example.com/path/*foo*/*bar*"');
+		expect(html).not.toContain('href="https://example.com/path/<em>');
+		expect(html).toContain('<code>code</code>');
+		expect(html).toContain('CODE0');
+	});
+
+	test('checkbox index alignment ignores empty checkbox lines consistently across render/count/toggle', () => {
+		const md = ['- [ ] ', '- [ ] First real task', '- [ ] Second real task'].join('\n');
+		expect(countMarkdownCheckboxes(md)).toEqual({ done: 0, total: 2 });
+		const html = renderMarkdown(md, { interactiveChecks: true });
+		expect(html).toContain('data-check-index="0"');
+		expect(html).toContain('data-check-index="1"');
+		expect(html).not.toContain('data-check-index="2"');
+
+		const toggled = toggleMarkdownCheckbox(md, 1);
+		expect(toggled).toContain('- [x] Second real task');
+		expect(toggled).toContain('- [ ] First real task');
+	});
 });

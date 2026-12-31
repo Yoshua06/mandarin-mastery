@@ -11,7 +11,7 @@ import type {
 
 // 100% Self-Contained Internal Mandarin Learning Library (Zero External Resources).
 // Includes: Interactive Pinyin Sound Chart, Ear Trainer Quiz Bank, Character & Radical Anatomy,
-// 9 Built-In Graded Stories & Workplace Dialogues (Phase 0 -> 6), and 12-Unit Grammar Handbook (A1 -> C2).
+// 9 Built-In Graded Stories & Workplace Dialogues (Phase 0 -> 6), and 13-Unit Grammar Handbook (A1 -> C2).
 
 export const PINYIN_GROUPS: PinyinGroup[] = [
   {
@@ -155,13 +155,13 @@ export const CHARACTER_ANATOMY: CharacterAnatomy[] = [
   { char: '问', py: 'wèn', meaning: 'ask, inquire', type: 'Phono-Semantic (形声)', meaningPart: '口 (mouth)', soundPart: '门 (mén)', strokes: 6, logic: 'A mouth (口) at the door (门) asking a question.', words: ['请问', '问题', '访问'] },
   { char: '谢', py: 'xiè', meaning: 'thank', type: 'Phono-Semantic (形声)', meaningPart: '讠 (speech)', soundPart: '射 (shè)', strokes: 12, logic: 'Grateful speech (讠) paired with historic sound hint 射.', words: ['谢谢', '感谢', '多谢'] },
   { char: '电', py: 'diàn', meaning: 'electricity, electronic', type: 'Pictograph (象形)', meaningPart: 'Lightning bolt tail', soundPart: '—', strokes: 5, logic: 'Originally depicted lightning flashing from a cloud. Powers modern tech words!', words: ['电脑', '电话', '电池'] },
-  { char: '脑', py: 'nǎo', meaning: 'brain', type: 'Phono-Semantic (形声)', meaningPart: '月 (flesh/body organ)', soundPart: '垴 (nǎo)', strokes: 10, logic: 'Body-part radical 月 + head/brain element. 电脑 = electric brain = computer!', words: ['电脑', '大脑', '笔记本电脑'] },
+  { char: '脑', py: 'nǎo', meaning: 'brain', type: 'Phono-Semantic (形声)', meaningPart: '月 (flesh/body organ)', soundPart: '亠+凶 (also in 恼 nǎo, 垴 nǎo)', strokes: 10, logic: 'Body-part radical 月 + head/brain component. 电脑 = electric brain = computer!', words: ['电脑', '大脑', '笔记本电脑'] },
   { char: '机', py: 'jī', meaning: 'machine, opportunity', type: 'Phono-Semantic (形声)', meaningPart: '木 (wood — early machines)', soundPart: '几 (jǐ)', strokes: 6, logic: 'Early looms/mechanisms were built of wood (木) + sound hint 几.', words: ['手机', '机场', '机会'] },
   { char: '工', py: 'gōng', meaning: 'work, craft, engineering', type: 'Pictograph (象形)', meaningPart: 'Carpenter’s square / tool', soundPart: '—', strokes: 3, logic: 'Looks like an I-beam or carpenter’s T-square — building & work.', words: ['工作', '工程师', '人工智能'] },
   { char: '作', py: 'zuò', meaning: 'do, make, work', type: 'Phono-Semantic (形声)', meaningPart: '亻 (person)', soundPart: '乍 (zhà)', strokes: 7, logic: 'A person (亻) performing work or creating something.', words: ['工作', '合作', '操作'] },
   { char: '明', py: 'míng', meaning: 'bright, clear, next', type: 'Compound (会意)', meaningPart: '日 (sun) + 月 (moon)', soundPart: 'None', strokes: 8, logic: 'Sun and moon together = bright, clear, and the next day (明天).', words: ['明天', '明白', '说明'] },
   { char: '会', py: 'huì', meaning: 'meeting, can / know how', type: 'Compound (会意)', meaningPart: '人 (people gathering) + 云', soundPart: '—', strokes: 6, logic: 'People coming together under one roof → meeting / skill.', words: ['会议', '开会', '机会'] },
-  { char: '铁', py: 'tiě', meaning: 'iron, railway', type: 'Phono-Semantic (形声)', meaningPart: '钅 (metal)', soundPart: '失 (shī)', strokes: 10, logic: 'Metal radical 钅. Underground iron rail = 地铁 (subway)!', words: ['地铁', '高铁', '铁路'] },
+  { char: '铁', py: 'tiě', meaning: 'iron, railway', type: 'Simplified Phono-Semantic', meaningPart: '钅 (metal)', soundPart: '失 (simplified stand-in for traditional 鐵)', strokes: 10, logic: 'Metal radical 钅. Underground iron rail = 地铁 (subway)!', words: ['地铁', '高铁', '铁路'] },
   { char: '钱', py: 'qián', meaning: 'money', type: 'Phono-Semantic (形声)', meaningPart: '钅 (metal coins)', soundPart: '戋 (jiān)', strokes: 10, logic: 'Ancient Chinese currency was metal coins (钅).', words: ['多少钱', '钱包', '省钱'] },
   { char: '咖', py: 'kā', meaning: 'coffee (phonetic)', type: 'Phono-Semantic (形声)', meaningPart: '口 (mouth / drink)', soundPart: '加 (jiā)', strokes: 8, logic: 'Mouth radical 口 signals a phonetic loanword or drink (咖啡 kāfēi).', words: ['咖啡', '咖啡馆', '冰咖啡'] },
   { char: '信', py: 'xìn', meaning: 'trust, message, letter', type: 'Compound (会意)', meaningPart: '亻 (person) + 言 (words)', soundPart: '—', strokes: 9, logic: 'A person standing by their words = trust & messages (微信 WeChat = micro-message!).', words: ['微信', '信息', '信心'] },
@@ -546,7 +546,7 @@ export const GRAMMAR_LIBRARY: GrammarUnit[] = [
   {
     id: 'g-p4-register',
     phaseId: 'phase-4',
-    level: 'Phase 4–5 · B2–C1',
+    level: 'Phase 4 · B2',
     title: 'Spoken (口语) → Formal Written (书面语) Upgrades',
     formula: '因为→由于/鉴于 · 用→使用/采用 · 给→为 · 很多→诸多 · 打算→拟',
     explanation: 'Professional Chinese writing swaps casual spoken words for concise formal equivalents. Knowing these 1-to-1 upgrades immediately unlocks Caixin, LatePost, and executive memos.',
@@ -554,6 +554,19 @@ export const GRAMMAR_LIBRARY: GrammarUnit[] = [
     examples: [
       { zh: '由于技术原因，发布时间推迟至下周。', py: 'Yóuyú jìshù yuányīn, fābù shíjiān tuīchí zhì xiàzhōu.', en: 'Due to technical reasons, the release is postponed to next week.' },
       { zh: '我司拟于下季度在新加坡设立研发中心。', py: 'Wǒsī nǐ yú xià jìdù zài Xīnjiāpō shèlì yánfā zhōngxīn.', en: 'Our company intends to establish an R&D center in Singapore next quarter.' },
+    ],
+  },
+  {
+    id: 'g-p5-formal-clauses',
+    phaseId: 'phase-5',
+    level: 'Phase 5 · C1 / HSK 6',
+    title: 'Executive Clauses & Ownership Framing (鉴于, 予以, 由…负责)',
+    formula: '鉴于 [Reason]，[Action] · 对 [Object] 予以 [2-Char Verb] · 由 [Owner] 负责 [Scope]',
+    explanation: 'C1 memos avoid casual 被 passives and long clauses by using crisp framing patterns: 鉴于 (in view of), 予以 (grant/give formal action), and 由…负责 (owned/led by).',
+    mistake: 'Using 予以 before a 1-character verb (*予以看 ❌) — 予以 always pairs with a formal 2-character verb like 予以批准, 予以落实, or 予以支持.',
+    examples: [
+      { zh: '鉴于合规要求升级，安全审计须先行予以落实。', py: 'Jiànyú héguī yāoqiú shēngjí, ānquán shěnjì xū xiānxíng yǔyǐ luòshí.', en: 'In view of upgraded compliance requirements, security audits must be implemented first.' },
+      { zh: '该项目由新加坡技术团队统筹负责，并于月底前交付。', py: 'Gāi xiàngmù yóu Xīnjiāpō jìshù tuánduì tǒngchóu fùzé, bìng yú yuèdǐ qián jiāofù.', en: 'This project is centrally led by the Singapore engineering team and will be delivered before month-end.' },
     ],
   },
   {

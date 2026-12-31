@@ -2,6 +2,7 @@
 
 let cachedVoice: SpeechSynthesisVoice | null = null;
 let sequenceToken = 0;
+let sequenceTimer: ReturnType<typeof setTimeout> | null = null;
 
 function pickChineseVoice(): SpeechSynthesisVoice | null {
 	if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
@@ -11,10 +12,12 @@ function pickChineseVoice(): SpeechSynthesisVoice | null {
 	const preferredOrder: Array<(v: SpeechSynthesisVoice) => boolean> = [
 		(v) =>
 			/zh[-_]CN/i.test(v.lang) &&
-			/tingting|xiaoxiao|google|yunjian|sinji|huihui/i.test(v.name),
+			/tingting|xiaoxiao|xiaoyi|yunjian|yunxi|yunyang|huihui|kangkang|yaoyao|google/i.test(v.name),
 		(v) => /zh[-_]CN/i.test(v.lang),
 		(v) => /zh[-_]Hans/i.test(v.lang),
-		(v) => /^zh/i.test(v.lang)
+		(v) => /zh[-_]SG/i.test(v.lang),
+		// Avoid picking Cantonese (zh-HK / yue) when practicing Mandarin tones
+		(v) => /^zh/i.test(v.lang) && !/HK|yue|cantonese/i.test(`${v.lang} ${v.name}`)
 	];
 
 	for (const matcher of preferredOrder) {
@@ -45,6 +48,10 @@ export function isSpeechSupported(): boolean {
 
 export function stopMandarinSpeech(): void {
 	sequenceToken += 1;
+	if (sequenceTimer) {
+		clearTimeout(sequenceTimer);
+		sequenceTimer = null;
+	}
 	if (!isSpeechSupported()) return;
 	try {
 		window.speechSynthesis.cancel();
@@ -70,12 +77,20 @@ export function speakMandarin(
 ): boolean {
 	if (!text || !isSpeechSupported()) return false;
 	try {
-		sequenceToken += 1;
+		const token = ++sequenceToken;
+		if (sequenceTimer) {
+			clearTimeout(sequenceTimer);
+			sequenceTimer = null;
+		}
 		window.speechSynthesis.cancel();
 		const utterance = createMandarinUtterance(text, { slow });
 		if (onEnd) {
-			utterance.onend = () => onEnd();
-			utterance.onerror = () => onEnd();
+			utterance.onend = () => {
+				if (token === sequenceToken) onEnd();
+			};
+			utterance.onerror = () => {
+				if (token === sequenceToken) onEnd();
+			};
 		}
 		window.speechSynthesis.speak(utterance);
 		return true;
@@ -99,6 +114,10 @@ export function speakMandarinSequence(
 	if (!Array.isArray(lines) || lines.length === 0 || !isSpeechSupported()) return false;
 	try {
 		const token = ++sequenceToken;
+		if (sequenceTimer) {
+			clearTimeout(sequenceTimer);
+			sequenceTimer = null;
+		}
 		window.speechSynthesis.cancel();
 
 		const playAt = (index: number) => {
@@ -119,7 +138,10 @@ export function speakMandarinSequence(
 
 			utterance.onend = () => {
 				if (token !== sequenceToken) return;
-				setTimeout(() => playAt(index + 1), 220);
+				sequenceTimer = setTimeout(() => {
+					sequenceTimer = null;
+					playAt(index + 1);
+				}, 220);
 			};
 			utterance.onerror = () => {
 				if (token !== sequenceToken) return;

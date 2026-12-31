@@ -2,15 +2,19 @@
 	import { onMount } from 'svelte';
 	import { EAR_TRAINER_MODES } from '#lib/data/learning-content';
 	import { TONE_PAIR_MATRIX } from '#lib/data/seed-data';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getUi } from '#lib/stores/context.svelte';
 	import type { EarTrainerItem } from '#lib/types/domain';
 	import { isSpeechSupported, speakMandarin } from '#lib/utils/speech';
+	import { shuffleArray } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+
+	const ui = getUi();
 
 	type EarMode = 'single_tones' | 'tone_pairs' | 'pinyin_traps';
 
 	let earMode = $state<EarMode>('single_tones');
-	let currentItem = $state<EarTrainerItem | null>(null);
+	// Deterministic initial item avoids SSR/client hydration mismatch; randomized on client mount
+	let currentItem = $state<EarTrainerItem | null>(EAR_TRAINER_MODES.single_tones[0] || null);
 	let answered = $state<string | null>(null);
 	let stats = $state({ correct: 0, total: 0, streak: 0 });
 	let toneSlowMode = $state(false);
@@ -18,33 +22,29 @@
 	function pickNextItem(mode: EarMode, prevZh?: string): EarTrainerItem {
 		if (mode === 'single_tones') {
 			const pool = EAR_TRAINER_MODES.single_tones.filter((i) => i.zh !== prevZh);
-			return pool[Math.floor(Math.random() * pool.length)];
+			const source = pool.length ? pool : EAR_TRAINER_MODES.single_tones;
+			return source[Math.floor(Math.random() * source.length)];
 		}
 		if (mode === 'pinyin_traps') {
 			const pool = EAR_TRAINER_MODES.pinyin_traps.filter((i) => i.zh !== prevZh);
-			return pool[Math.floor(Math.random() * pool.length)];
+			const source = pool.length ? pool : EAR_TRAINER_MODES.pinyin_traps;
+			return source[Math.floor(Math.random() * source.length)];
 		}
 		const flat = TONE_PAIR_MATRIX.flat();
 		const candidates = flat.filter((i) => i.hanzi !== prevZh);
-		const pick = candidates[Math.floor(Math.random() * candidates.length)];
+		const source = candidates.length ? candidates : flat;
+		const pick = source[Math.floor(Math.random() * source.length)];
+		const distractorPool = shuffleArray(flat.filter((c) => c.pair !== pick.pair));
 		const distractors: string[] = [];
-		while (distractors.length < 3) {
-			const cand = flat[Math.floor(Math.random() * flat.length)];
-			if (cand.pair !== pick.pair && !distractors.includes(cand.pair)) {
+		for (const cand of distractorPool) {
+			if (!distractors.includes(cand.pair)) {
 				distractors.push(cand.pair);
+				if (distractors.length === 3) break;
 			}
 		}
-		const choices = [pick.pair, ...distractors].sort(() => Math.random() - 0.5);
+		const choices = shuffleArray([pick.pair, ...distractors]);
 		return { zh: pick.hanzi, py: pick.pinyin, answer: pick.pair, choices, meaning: pick.meaning };
 	}
-
-	function ensureItem() {
-		if (!currentItem) {
-			currentItem = pickNextItem(earMode);
-		}
-	}
-
-	ensureItem();
 
 	let choices = $derived.by(() => {
 		if (earMode === 'single_tones') {
@@ -91,7 +91,10 @@
 	}
 
 	onMount(() => {
+		currentItem = pickNextItem(earMode);
+
 		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.ctrlKey || e.metaKey || e.altKey) return;
 			if (ui.hasOpenOverlay) return;
 			const tag = (document.activeElement as HTMLElement | null)?.tagName;
 			if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;

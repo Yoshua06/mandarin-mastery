@@ -1,6 +1,6 @@
 import { formatClock } from '#lib/utils/state-utils';
 import type { Phase } from '#lib/types/domain';
-import { ui } from './ui.svelte';
+import type { UiStore } from './ui.svelte';
 
 function playGentleChime(): void {
 	if (typeof window === 'undefined') return;
@@ -31,16 +31,22 @@ function playGentleChime(): void {
 	}
 }
 
-class FocusTimerStore {
+export class FocusTimerStore {
 	segmentIndex = $state(-1);
 	totalSeconds = $state(30 * 60);
 	remainingSeconds = $state(30 * 60);
 	running = $state(false);
 	elapsedSecondsThisRun = $state(0);
 
+	private ui: UiStore;
 	private endTimeMs: number | null = null;
-	private lastTickMs: number | null = null;
+	private runStartMs: number | null = null;
+	private accumulatedElapsedMs = 0;
 	private intervalId: ReturnType<typeof setInterval> | null = null;
+
+	constructor(ui: UiStore) {
+		this.ui = ui;
+	}
 
 	clockStr = $derived(formatClock(this.remainingSeconds));
 	showMini = $derived(
@@ -72,13 +78,14 @@ class FocusTimerStore {
 			segIdx === -1 ? dailyGoalMin || 30 : activePhase.timerSplits[segIdx]?.minutes || 10;
 		this.totalSeconds = mins * 60;
 		this.remainingSeconds = mins * 60;
+		this.accumulatedElapsedMs = 0;
 		this.elapsedSecondsThisRun = 0;
 	}
 
 	private stopInterval(): void {
 		this.running = false;
 		this.endTimeMs = null;
-		this.lastTickMs = null;
+		this.runStartMs = null;
 		if (this.intervalId) {
 			clearInterval(this.intervalId);
 			this.intervalId = null;
@@ -86,35 +93,42 @@ class FocusTimerStore {
 	}
 
 	private tick = (): void => {
-		if (!this.running || !this.endTimeMs) return;
+		if (!this.running || !this.endTimeMs || !this.runStartMs) return;
 		const now = Date.now();
-		const deltaSec = Math.max(0, Math.round((now - (this.lastTickMs || now)) / 1000));
-		this.lastTickMs = now;
-		this.elapsedSecondsThisRun += deltaSec;
+		const activeRunMs = Math.max(0, Math.min(now, this.endTimeMs) - this.runStartMs);
+		const totalElapsedMs = this.accumulatedElapsedMs + activeRunMs;
+		this.elapsedSecondsThisRun = Math.floor(totalElapsedMs / 1000);
 
 		const remaining = Math.max(0, Math.ceil((this.endTimeMs - now) / 1000));
 		this.remainingSeconds = remaining;
 
 		if (remaining <= 0) {
+			this.accumulatedElapsedMs = totalElapsedMs;
 			this.remainingSeconds = 0;
 			this.stopInterval();
 			playGentleChime();
-			ui.showToast('Study block complete! Great work — log your minutes.', 'success');
+			this.ui.showToast('Study block complete! Great work — log your minutes.', 'success');
 		}
 	};
 
 	toggle(): void {
 		if (this.running) {
-			this.tick();
+			const now = Date.now();
+			if (this.runStartMs && this.endTimeMs) {
+				this.accumulatedElapsedMs += Math.max(0, Math.min(now, this.endTimeMs) - this.runStartMs);
+				this.elapsedSecondsThisRun = Math.floor(this.accumulatedElapsedMs / 1000);
+				this.remainingSeconds = Math.max(0, Math.ceil((this.endTimeMs - now) / 1000));
+			}
 			this.stopInterval();
 		} else {
 			if (this.remainingSeconds <= 0) {
 				this.remainingSeconds = this.totalSeconds;
+				this.accumulatedElapsedMs = 0;
 				this.elapsedSecondsThisRun = 0;
 			}
-			this.running = true;
 			const now = Date.now();
-			this.lastTickMs = now;
+			this.running = true;
+			this.runStartMs = now;
 			this.endTimeMs = now + this.remainingSeconds * 1000;
 			this.intervalId = setInterval(this.tick, 500);
 		}
@@ -128,8 +142,14 @@ class FocusTimerStore {
 	}
 
 	clearElapsedAfterLog(): void {
+		this.accumulatedElapsedMs = 0;
 		this.elapsedSecondsThisRun = 0;
+		if (this.running) {
+			this.runStartMs = Date.now();
+		}
+	}
+
+	destroy(): void {
+		this.stopInterval();
 	}
 }
-
-export const focusTimer = new FocusTimerStore();

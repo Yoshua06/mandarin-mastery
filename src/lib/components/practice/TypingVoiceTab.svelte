@@ -1,24 +1,29 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { SHADOW_PROMPTS, TYPING_DRILLS } from '#lib/data/learning-content';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { getUi } from '#lib/stores/context.svelte';
 	import { speakMandarin } from '#lib/utils/speech';
 	import Icon from '#lib/components/Icon.svelte';
+
+	const ui = getUi();
 
 	let phaseFilter = $state('all');
 	let typingIndex = $state(0);
 	let showHint = $state(true);
 	let answerInput = $state('');
+	let isComposing = $state(false);
 	let result = $state<{ ok: boolean; msg: string } | null>(null);
 	let inputEl: HTMLInputElement | undefined = $state();
 
 	let shadowIdx = $state(0);
 	let isRecording = $state(false);
+	let startingRecording = $state(false);
 	let lastRecordingUrl = $state<string | null>(null);
 
 	let mediaRecorder: MediaRecorder | null = null;
 	let activeStream: MediaStream | null = null;
 	let recordingChunks: Blob[] = [];
+	let destroyed = false;
 
 	let drills = $derived.by(() => {
 		if (phaseFilter === 'all') return TYPING_DRILLS;
@@ -48,6 +53,7 @@
 	}
 
 	onDestroy(() => {
+		destroyed = true;
 		cleanupRecording();
 		if (lastRecordingUrl) {
 			URL.revokeObjectURL(lastRecordingUrl);
@@ -62,6 +68,7 @@
 
 	function handleTypingSubmit(e: SubmitEvent) {
 		e.preventDefault();
+		if (isComposing) return;
 		if (result?.ok) {
 			typingIndex = (safeTypingIdx + 1) % drills.length;
 			result = null;
@@ -102,12 +109,18 @@
 			mediaRecorder.stop();
 			return;
 		}
+		if (startingRecording) return;
 		if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
 			ui.showToast('Microphone recording is not supported in this browser.', 'error');
 			return;
 		}
+		startingRecording = true;
 		try {
 			const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+			if (destroyed) {
+				stream.getTracks().forEach((t) => t.stop());
+				return;
+			}
 			activeStream = stream;
 			recordingChunks = [];
 			mediaRecorder = new MediaRecorder(stream);
@@ -118,8 +131,10 @@
 			mediaRecorder.onstop = () => {
 				stream.getTracks().forEach((t) => t.stop());
 				activeStream = null;
-				if (lastRecordingUrl) URL.revokeObjectURL(lastRecordingUrl);
-				lastRecordingUrl = URL.createObjectURL(new Blob(recordingChunks, { type: mimeType }));
+				if (!destroyed) {
+					if (lastRecordingUrl) URL.revokeObjectURL(lastRecordingUrl);
+					lastRecordingUrl = URL.createObjectURL(new Blob(recordingChunks, { type: mimeType }));
+				}
 				isRecording = false;
 				mediaRecorder = null;
 			};
@@ -128,6 +143,8 @@
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : 'Permission denied';
 			ui.showToast(`Mic access denied: ${msg}`, 'error');
+		} finally {
+			startingRecording = false;
 		}
 	}
 </script>
@@ -191,6 +208,8 @@
 			class="input typing-input"
 			bind:this={inputEl}
 			bind:value={answerInput}
+			oncompositionstart={() => (isComposing = true)}
+			oncompositionend={() => (isComposing = false)}
 			placeholder="Type Hanzi here..."
 			lang="zh-CN"
 			autocomplete="off"

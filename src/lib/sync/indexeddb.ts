@@ -12,6 +12,7 @@ const STORE_SYNC_META = 'sync_meta';
 const STATE_KEY = 'app_state_v1';
 const OUTBOX_KEY = 'pending_mutation_ops_v2';
 const CURSOR_KEY = 'sync_cursor_v2';
+const LAST_ACCOUNT_KEY = 'last_account_user_id_v2';
 
 export interface SyncCursor {
 	userId: string;
@@ -141,6 +142,33 @@ export async function saveSyncCursor(cursor: SyncCursor | null): Promise<void> {
 		tx.oncomplete = () => resolve();
 		tx.onerror = () => reject(tx.error);
 		tx.onabort = () => reject(tx.error || new Error('Sync cursor write aborted.'));
+	});
+}
+
+export async function loadLastAccountUserId(): Promise<string | null> {
+	const db = await openDB();
+	return new Promise((resolve, reject) => {
+		const tx = db.transaction(STORE_SYNC_META, 'readonly');
+		const req = tx.objectStore(STORE_SYNC_META).get(LAST_ACCOUNT_KEY);
+		req.onsuccess = () =>
+			resolve(typeof req.result === 'string' && req.result ? req.result : null);
+		req.onerror = () => reject(req.error);
+		tx.onabort = () => reject(tx.error || new Error('Last account read aborted.'));
+	});
+}
+
+export async function saveLastAccountUserId(userId: string | null): Promise<void> {
+	const db = await openDB();
+	return new Promise((resolve, reject) => {
+		const tx = db.transaction(STORE_SYNC_META, 'readwrite');
+		if (userId) {
+			tx.objectStore(STORE_SYNC_META).put(userId, LAST_ACCOUNT_KEY);
+		} else {
+			tx.objectStore(STORE_SYNC_META).delete(LAST_ACCOUNT_KEY);
+		}
+		tx.oncomplete = () => resolve();
+		tx.onerror = () => reject(tx.error);
+		tx.onabort = () => reject(tx.error || new Error('Last account write aborted.'));
 	});
 }
 

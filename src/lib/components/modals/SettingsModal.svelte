@@ -1,24 +1,28 @@
 <script lang="ts">
-	import { workspace } from '#lib/stores/workspace.svelte';
-	import { ui } from '#lib/stores/ui.svelte';
+	import { untrack } from 'svelte';
+	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import type { WorkspaceState } from '#lib/types/domain';
 	import { downloadBlob } from '#lib/utils/download';
 	import { todayIso } from '#lib/utils/state-utils';
+	import { workspaceBackupSchema } from '#lib/utils/validation';
 	import Icon from '#lib/components/Icon.svelte';
 
-	let dailyGoalMin = $state(30);
-	let activePhaseId = $state('phase-0');
-	let importInput: HTMLInputElement | undefined = $state();
+	const workspace = getWorkspace();
+	const ui = getUi();
 
-	$effect(() => {
-		dailyGoalMin = workspace.state.profile.dailyGoalMin || 30;
-		activePhaseId = workspace.state.profile.activePhaseId || 'phase-0';
-	});
+	const initial = untrack(() => ({
+		dailyGoalMin: workspace.state.profile.dailyGoalMin || 30,
+		activePhaseId: workspace.state.profile.activePhaseId || 'phase-0'
+	}));
+
+	let dailyGoalMin = $state(initial.dailyGoalMin);
+	let activePhaseId = $state(initial.activePhaseId);
+	let importInput: HTMLInputElement | undefined = $state();
 
 	async function handleSave(e: SubmitEvent) {
 		e.preventDefault();
 		await workspace.updatePreferences({
-			dailyGoalMin: Math.min(240, Math.max(5, Number(dailyGoalMin) || 30)),
+			dailyGoalMin: Math.min(240, Math.max(5, Math.round(Number(dailyGoalMin) || 30))),
 			activePhaseId
 		});
 		ui.closeModal();
@@ -42,12 +46,16 @@
 		const file = input.files?.[0];
 		if (!file) return;
 		try {
-			const parsed = JSON.parse(await file.text()) as { state?: WorkspaceState } & WorkspaceState;
-			const nextState = (parsed.state || parsed) as WorkspaceState;
-			if (!nextState.phases || !nextState.lessons) {
-				throw new Error('Invalid backup file.');
+			const raw = JSON.parse(await file.text()) as { state?: unknown };
+			const candidate = raw && typeof raw === 'object' && 'state' in raw ? raw.state : raw;
+			const validated = workspaceBackupSchema.safeParse(candidate);
+			if (!validated.success) {
+				const issue = validated.error.issues[0];
+				throw new Error(
+					issue ? `Invalid backup (${issue.path.join('.')}: ${issue.message})` : 'Invalid backup file.'
+				);
 			}
-			await workspace.importBackupState(nextState);
+			await workspace.importBackupState(validated.data as unknown as WorkspaceState);
 			ui.closeModal();
 			ui.showToast('Backup restored!', 'success');
 		} catch (err) {

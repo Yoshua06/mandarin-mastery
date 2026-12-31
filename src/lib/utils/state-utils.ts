@@ -5,10 +5,35 @@ import {
 	INITIAL_VOCAB,
 	PHASES
 } from '#lib/data/seed-data';
-import type { StudyLog, VocabItem, WorkspaceState } from '#lib/types/domain';
+import type { Lesson, Phase, StudyLog, VocabItem, WorkspaceState } from '#lib/types/domain';
 
 export function uid(prefix = 'id'): string {
-	return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+	if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+		return `${prefix}-${crypto.randomUUID().slice(0, 12)}`;
+	}
+	return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function shuffleArray<T>(items: readonly T[]): T[] {
+	const arr = [...items];
+	for (let i = arr.length - 1; i > 0; i--) {
+		const j = Math.floor(Math.random() * (i + 1));
+		[arr[i], arr[j]] = [arr[j], arr[i]];
+	}
+	return arr;
+}
+
+export function sortLessonsByCurriculum(lessons: Lesson[], phases: Phase[]): Lesson[] {
+	const phaseOrder = new Map(phases.map((p) => [p.id, p.index]));
+	return [...lessons].sort((a, b) => {
+		const pa = phaseOrder.get(a.phaseId) ?? 99;
+		const pb = phaseOrder.get(b.phaseId) ?? 99;
+		return pa !== pb ? pa - pb : (a.order || 0) - (b.order || 0);
+	});
+}
+
+export function isVocabDueForPractice(v: VocabItem, nowIso = new Date().toISOString()): boolean {
+	return (v.mastery || 0) < 2 || Boolean(v.nextReview && v.nextReview <= nowIso);
 }
 
 export function todayIso(now = new Date()): string {
@@ -99,9 +124,16 @@ export function hydrateSeedMetadata(saved: WorkspaceState | null | undefined): v
 		theme: 'light',
 		...existingProfile
 	};
+	if (!Array.isArray(saved.phases) || saved.phases.length === 0) {
+		saved.phases = structuredClone(PHASES);
+	}
+	if (!Array.isArray(saved.lessons)) saved.lessons = [];
+	if (!Array.isArray(saved.materials)) saved.materials = [];
+	if (!Array.isArray(saved.vocab)) saved.vocab = [];
+	if (!Array.isArray(saved.studyLogs)) saved.studyLogs = [];
 
 	const seedLessonMap = new Map(INITIAL_LESSONS.map((l) => [l.id, l]));
-	for (const lesson of saved.lessons || []) {
+	for (const lesson of saved.lessons) {
 		const seed = seedLessonMap.get(lesson.id);
 		if (seed && !lesson.labTab && seed.labTab) {
 			lesson.labTab = seed.labTab;
@@ -118,7 +150,7 @@ export function migrateStateIfNeeded(saved: WorkspaceState | null | undefined): 
 	}
 
 	const oldCheckMap = new Map<string, boolean>();
-	for (const ph of saved.phases || []) {
+	for (const ph of saved.phases) {
 		for (const c of ph.exitChecklist || []) oldCheckMap.set(c.id, Boolean(c.done));
 	}
 	saved.phases = structuredClone(PHASES).map((ph) => ({
@@ -126,7 +158,7 @@ export function migrateStateIfNeeded(saved: WorkspaceState | null | undefined): 
 		exitChecklist: ph.exitChecklist.map((c) => ({ ...c, done: oldCheckMap.get(c.id) || false }))
 	}));
 
-	const oldLessonMap = new Map((saved.lessons || []).map((l) => [l.id, l]));
+	const oldLessonMap = new Map(saved.lessons.map((l) => [l.id, l]));
 	const seedIds = new Set(INITIAL_LESSONS.map((l) => l.id));
 	const migratedSeedLessons = structuredClone(INITIAL_LESSONS).map((fresh) => {
 		const prev = oldLessonMap.get(fresh.id);
@@ -138,17 +170,17 @@ export function migrateStateIfNeeded(saved: WorkspaceState | null | undefined): 
 			userNotes: prev.userNotes || ''
 		};
 	});
-	const customLessons = (saved.lessons || []).filter(
+	const customLessons = saved.lessons.filter(
 		(l) => !seedIds.has(l.id) && !l.id.startsWith('les-p')
 	);
 	saved.lessons = [...migratedSeedLessons, ...customLessons];
 
-	const userCustomMaterials = (saved.materials || []).filter(
+	const userCustomMaterials = saved.materials.filter(
 		(m) => m.type === 'Uploaded File' || !m.id.startsWith('mat-')
 	);
 	saved.materials = [...structuredClone(INITIAL_MATERIALS), ...userCustomMaterials];
 
-	const existingVocabIds = new Set((saved.vocab || []).map((v) => v.id));
+	const existingVocabIds = new Set(saved.vocab.map((v) => v.id));
 	for (const v of INITIAL_VOCAB) {
 		if (!existingVocabIds.has(v.id)) saved.vocab.push(structuredClone(v));
 	}
