@@ -13,12 +13,20 @@
 	}
 </script>
 
+<div class="callout" style="margin-bottom:14px;">
+	<strong>New to Pinyin?</strong> Pinyin writes Chinese sounds using the Latin alphabet, plus a mark
+	over the vowel for the <strong>4 tones</strong>:
+	<strong>ā</strong> (1st · high &amp; flat), <strong>á</strong> (2nd · rising),
+	<strong>ǎ</strong> (3rd · low), and <strong>à</strong> (4th · sharp drop). Tap any button below
+	to listen and repeat aloud.
+</div>
+
 <div
 	style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;"
 >
 	<p class="card-desc" style="font-size:13.5px;">
-		Click any tone button to hear exact Mainland Mandarin (zh-CN) pronunciation. Dashed cells (—)
-		mark natural tone gaps in Mandarin.
+		Tap any syllable to hear standard Mandarin pronunciation. Dashed cells (—) are tone combinations
+		that don’t occur in everyday Chinese.
 	</p>
 	<button
 		type="button"

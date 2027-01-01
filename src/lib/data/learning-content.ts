@@ -603,7 +603,7 @@ export const TYPING_DRILLS: TypingDrill[] = [
 ];
 
 export const SHADOW_PROMPTS: ShadowPrompt[] = [
-  { zh: '你好！请问，这里有咖啡吗？', py: 'Ní hǎo! Qǐngwèn, zhèlǐ yǒu kāfēi ma?', en: 'Hello! Excuse me, do you have coffee here?' },
+  { zh: '你好！请问，这里有咖啡吗？', py: 'Nǐ hǎo (spoken: ní hǎo)! Qǐngwèn, zhèlǐ yǒu kāfēi ma?', en: 'Hello! Excuse me, do you have coffee here?' },
   { zh: '我要一杯冰美式，少冰不加糖。', py: 'Wǒ yào yì bēi bīng měishì, shǎobīng bù jiātáng.', en: 'I’d like an iced Americano, less ice, no sugar.' },
   { zh: '不好意思，能说慢一点吗？', py: 'Bù hǎoyìsi, néng shuō màn yìdiǎn ma?', en: 'Sorry, could you speak a little slower?' },
   { zh: '师傅，麻烦去这个地址。', py: 'Shīfu, máfan qù zhège dìzhǐ.', en: 'Driver, please go to this address.' },

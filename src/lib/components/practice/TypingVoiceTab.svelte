@@ -1,12 +1,17 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { SHADOW_PROMPTS, TYPING_DRILLS } from '#lib/data/learning-content';
-	import { getUi } from '#lib/stores/context.svelte';
+	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import { speakMandarin } from '#lib/utils/speech';
 	import Icon from '#lib/components/Icon.svelte';
 
+	const workspace = getWorkspace();
 	const ui = getUi();
 
+	let inputMode = $state<'pinyin' | 'hanzi'>(
+		workspace.state.profile.activePhaseId === 'phase-0' ? 'pinyin' : 'hanzi'
+	);
+	let userPickedMode = $state(false);
 	let phaseFilter = $state('all');
 	let typingIndex = $state(0);
 	let showHint = $state(true);
@@ -14,6 +19,12 @@
 	let isComposing = $state(false);
 	let result = $state<{ ok: boolean; msg: string } | null>(null);
 	let inputEl: HTMLInputElement | undefined = $state();
+
+	$effect(() => {
+		if (workspace.hydrated && !userPickedMode) {
+			inputMode = workspace.state.profile.activePhaseId === 'phase-0' ? 'pinyin' : 'hanzi';
+		}
+	});
 
 	let shadowIdx = $state(0);
 	let isRecording = $state(false);
@@ -34,6 +45,14 @@
 	let safeTypingIdx = $derived(typingIndex % drills.length);
 	let drill = $derived(drills[safeTypingIdx]);
 	let shadow = $derived(SHADOW_PROMPTS[shadowIdx % SHADOW_PROMPTS.length]);
+
+	function normalizePinyin(raw: string): string {
+		return raw
+			.normalize('NFD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.toLowerCase()
+			.replace(/[^a-z0-9]/g, '');
+	}
 
 	function cleanupRecording() {
 		if (mediaRecorder && mediaRecorder.state !== 'inactive') {
@@ -66,6 +85,14 @@
 		if (!ok) ui.showToast('Speech synthesis unavailable in this browser.', 'error');
 	}
 
+	function switchInputMode(mode: 'pinyin' | 'hanzi') {
+		userPickedMode = true;
+		inputMode = mode;
+		result = null;
+		answerInput = '';
+		inputEl?.focus();
+	}
+
 	function handleTypingSubmit(e: SubmitEvent) {
 		e.preventDefault();
 		if (isComposing) return;
@@ -77,16 +104,28 @@
 			return;
 		}
 		const val = answerInput.trim();
-		if (val === drill.expected) {
+		const isExactHanzi = val === drill.expected;
+		const isMatchingPinyin =
+			inputMode === 'pinyin' &&
+			val.length > 0 &&
+			(normalizePinyin(val) === normalizePinyin(drill.hint) ||
+				normalizePinyin(val) === normalizePinyin(drill.pinyin));
+
+		if (isExactHanzi || isMatchingPinyin) {
 			result = {
 				ok: true,
 				msg: `Correct! ${drill.expected} (${drill.pinyin}) — press Enter for next word.`
 			};
 			play(drill.expected);
+		} else if (inputMode === 'pinyin') {
+			result = {
+				ok: false,
+				msg: `Try typing "${drill.hint}" (${drill.pinyin} → ${drill.expected}). You typed "${val || '(empty)'}".`
+			};
 		} else {
 			result = {
 				ok: false,
-				msg: `Expected "${drill.expected}" (${drill.pinyin}). You typed "${val || '(empty)'}". Switch to a Simplified Pinyin keyboard.`
+				msg: `Expected "${drill.expected}" (${drill.pinyin}). You typed "${val || '(empty)'}". Switch to a Chinese Pinyin keyboard or use Pinyin Mode above.`
 			};
 		}
 		inputEl?.focus();
@@ -192,10 +231,34 @@
 		</div>
 	</div>
 
-	<div style="font-size:22px;font-weight:750;margin-top:8px;">{drill.prompt}</div>
+	<div style="display:flex;justify-content:center;gap:6px;flex-wrap:wrap;margin:10px 0 12px;">
+		<button
+			type="button"
+			class="btn btn-xs {inputMode === 'pinyin' ? 'btn-primary' : ''}"
+			onclick={() => switchInputMode('pinyin')}
+		>
+			Pinyin Mode (Any Keyboard)
+		</button>
+		<button
+			type="button"
+			class="btn btn-xs {inputMode === 'hanzi' ? 'btn-primary' : ''}"
+			onclick={() => switchInputMode('hanzi')}
+		>
+			Hanzi Mode (Chinese Keyboard)
+		</button>
+	</div>
+
+	<div style="font-size:22px;font-weight:750;margin-top:6px;">{drill.prompt}</div>
 	<div style="font-size:13px;color:var(--ink-secondary);margin-top:4px;">
-		{#if showHint}
-			Type in Simplified Chinese with your OS Pinyin keyboard (hint: <code>{drill.hint}</code> →
+		{#if inputMode === 'pinyin'}
+			{#if showHint}
+				Type the Pinyin with any regular keyboard (hint: <code>{drill.hint}</code> →
+				<span lang="zh-CN">{drill.expected}</span>, {drill.pinyin})
+			{:else}
+				Recall mode: type the Pinyin from memory (e.g. <code>nihao</code>)
+			{/if}
+		{:else if showHint}
+			Type the Chinese characters using your OS Pinyin keyboard (hint: <code>{drill.hint}</code> →
 			{drill.pinyin})
 		{:else}
 			Recall mode: type the Simplified Chinese characters from memory
@@ -210,8 +273,8 @@
 			bind:value={answerInput}
 			oncompositionstart={() => (isComposing = true)}
 			oncompositionend={() => (isComposing = false)}
-			placeholder="Type Hanzi here..."
-			lang="zh-CN"
+			placeholder={inputMode === 'pinyin' ? 'Type Pinyin (e.g. nihao)…' : 'Type Hanzi here…'}
+			lang={inputMode === 'hanzi' ? 'zh-CN' : 'en'}
 			autocomplete="off"
 		/>
 		<div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;">
@@ -234,6 +297,11 @@
 			{result.msg}
 		</div>
 	{/if}
+
+	<div style="margin-top:12px;font-size:12px;color:var(--ink-muted);">
+		Want to type real Chinese characters?
+		<a href="/guide#keyboard">2-minute Chinese keyboard setup guide →</a>
+	</div>
 </div>
 
 <div class="card" style="max-width:600px;margin:0 auto;">

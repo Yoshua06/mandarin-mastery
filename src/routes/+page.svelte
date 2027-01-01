@@ -3,6 +3,8 @@
 	import { GRADED_STORIES } from '#lib/data/learning-content';
 	import { WEEKLY_SCHEDULES } from '#lib/data/seed-data';
 	import { getFocusTimer, getUi, getWorkspace } from '#lib/stores/context.svelte';
+	import { countMarkdownCheckboxes } from '#lib/utils/markdown';
+	import { findNextLesson, planBlockLink, splitPlanBlock } from '#lib/utils/guidance';
 	import {
 		calculateStreak,
 		getTotalStudyMinutes,
@@ -11,6 +13,7 @@
 		todayIso
 	} from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+	import Term from '#lib/components/Term.svelte';
 
 	const workspace = getWorkspace();
 	const focusTimer = getFocusTimer();
@@ -38,11 +41,12 @@
 		sortLessonsByCurriculum(workspace.state.lessons, workspace.state.phases)
 	);
 
-	let nextLesson = $derived(
-		sortedLessons.find((l) => l.phaseId === activePhase.id && l.status === 'in_progress') ||
-			sortedLessons.find((l) => l.phaseId === activePhase.id && l.status === 'not_started') ||
-			sortedLessons.find((l) => l.status !== 'completed') ||
-			sortedLessons[0]
+	let nextLesson = $derived(findNextLesson(sortedLessons, activePhase.id));
+	let nextLessonChecks = $derived(
+		nextLesson ? countMarkdownCheckboxes(nextLesson.guide) : { done: 0, total: 0 }
+	);
+	let isNewLearner = $derived(
+		workspace.completedLessonsCount === 0 && workspace.state.studyLogs.length === 0
 	);
 
 	let stage = $derived(
@@ -50,11 +54,17 @@
 	);
 	let weekdayName = $derived(DAY_NAMES[new Date().getDay()]);
 	let todayPlan = $derived(stage.days.find((d) => d.day === weekdayName) || stage.days[0]);
+	let todayBlocks = $derived(
+		todayPlan.blocks.map((blk) => ({
+			...splitPlanBlock(blk),
+			link: planBlockLink(blk)
+		}))
+	);
 
 	let timerPhaseLabel = $derived(
 		focusTimer.segmentIndex === -1
 			? `Full ${goalMins}-minute daily session (${activePhase.code})`
-			: `Segment ${focusTimer.segmentIndex + 1}: ${activePhase.timerSplits[focusTimer.segmentIndex]?.label || ''}`
+			: `Part ${focusTimer.segmentIndex + 1}: ${activePhase.timerSplits[focusTimer.segmentIndex]?.label || ''}`
 	);
 
 	let heatmapCols = $derived.by(() => {
@@ -103,69 +113,115 @@
 </script>
 
 <svelte:head>
-	<title>HanziPath · 汉语之路 — Self-Contained Mandarin Learning Platform</title>
+	<title>HanziPath · 汉语之路 — Learn Mandarin Chinese from Zero</title>
 </svelte:head>
 
 <div class="page-header">
 	<div class="page-header-copy">
-		<h1 class="page-title">Today's Mandarin Studio</h1>
+		<h1 class="page-title">Today’s Mandarin Study</h1>
 		<p class="page-subtitle">
-			Active Focus: <strong>{activePhase.code} — {activePhase.title}</strong> ({activePhase.hsk} · {activePhase.cefr})
+			Current level: <strong><Term id="phase">{activePhase.code}</Term> — {activePhase.title}</strong>
+			(<Term id="hsk">{activePhase.hsk}</Term> · <Term id="cefr">{activePhase.cefr}</Term>)
 		</p>
 	</div>
 	<div class="header-actions">
 		<button
 			type="button"
-			class="btn btn-primary"
+			class="btn"
 			id="dash-log-btn"
 			onclick={() => ui.openModal({ kind: 'logSession' })}
 		>
-			<Icon name="plus" size={14} /> Log Session
+			<Icon name="plus" size={14} /> Log Study Time
 		</button>
 		<button
 			type="button"
-			class="btn"
+			class="btn btn-ghost"
 			id="dash-cloud-btn"
 			onclick={() => ui.openModal({ kind: 'cloud' })}
 		>
-			<Icon name="cloud" size={14} /> {workspace.authUser ? 'Cloud Synced' : 'Cloud Sync'}
+			<Icon name="cloud" size={14} /> {workspace.authUser ? 'Synced' : 'Save & Sync'}
 		</button>
 	</div>
 </div>
 
-<section class="stats-grid" aria-label="Study overview">
-	<div class="stat-card">
-		<div class="stat-label">Study Streak</div>
-		<div class="stat-value">
-			{streak} <span class="stat-unit">{streak === 1 ? 'day' : 'days'}</span>
+<!-- Guided Hero: always makes the learner's #1 next action obvious above the fold -->
+<section class="hero-card" aria-label={isNewLearner ? 'Getting started' : 'Up next lesson'}>
+	{#if isNewLearner}
+		<div class="hero-main">
+			<div class="section-kicker accent">New to Chinese? Start Here</div>
+			<h2 class="hero-title">Learn Mandarin step by step, {goalMins} minutes a day</h2>
+			<p class="hero-desc">
+				No account or prior Chinese needed. Everything — pronunciation audio, <Term id="pinyin">Pinyin</Term>,
+				<Term id="tones">tones</Term>, short stories, and flashcards — is built in. Click
+				<strong>Start Lesson 1</strong> to begin.
+			</p>
+			<div class="hero-actions">
+				{#if nextLesson}
+					<button
+						type="button"
+						class="btn btn-primary"
+						id="dash-open-next-lesson"
+						onclick={() => nextLesson && ui.openLessonDrawer(nextLesson.id)}
+					>
+						<Icon name="play" size={13} /> Start Lesson 1
+					</button>
+				{/if}
+				<a href="/guide" class="btn">
+					<Icon name="compass" size={14} /> 2-Min Setup &amp; Audio Check
+				</a>
+			</div>
 		</div>
-		<div class="stat-sub">Today: <strong>{todayMins} / {goalMins} min</strong></div>
-	</div>
-	<div class="stat-card">
-		<div class="stat-label">Total Logged Time</div>
-		<div class="stat-value">{(totalMins / 60).toFixed(1)} <span class="stat-unit">hrs</span></div>
-		<div class="stat-sub">
-			{totalMins} min across {workspace.state.studyLogs.length}
-			{workspace.state.studyLogs.length === 1 ? 'session' : 'sessions'}
+		<ol class="hero-mini-steps" aria-label="How it works">
+			<li>
+				<span class="hero-mini-num">1</span>
+				<span><a href="/guide#audio">Test Chinese audio</a> so you can hear the 4 tones clearly.</span>
+			</li>
+			<li>
+				<span class="hero-mini-num">2</span>
+				<span>Open <strong>Day 1</strong> and tick off each small step in order.</span>
+			</li>
+			<li>
+				<span class="hero-mini-num">3</span>
+				<span>Use the {goalMins}-minute timer below and build a daily streak.</span>
+			</li>
+		</ol>
+	{:else if nextLesson}
+		<div class="hero-main">
+			<div class="hero-badges">
+				<span class="section-kicker accent">Up Next Lesson</span>
+				<span class="badge">{activePhase.code}</span>
+				{#if nextLessonChecks.total > 0}
+					<span class="badge badge-jade">
+						{nextLessonChecks.done}/{nextLessonChecks.total} steps done
+					</span>
+				{/if}
+			</div>
+			<h2 class="hero-title">{nextLesson.title}</h2>
+			<p class="hero-desc">{nextLesson.summary}</p>
+			<div class="hero-actions">
+				<button
+					type="button"
+					class="btn btn-primary"
+					id="dash-open-next-lesson"
+					onclick={() => nextLesson && ui.openLessonDrawer(nextLesson.id)}
+				>
+					Continue Lesson <Icon name="arrowRight" size={14} />
+				</button>
+				<button
+					type="button"
+					class="btn"
+					onclick={() => focusTimer.toggle()}
+				>
+					{#if focusTimer.running}
+						<Icon name="pause" size={13} /> Pause Timer ({focusTimer.clockStr})
+					{:else}
+						<Icon name="play" size={13} /> Start {goalMins}m Timer
+					{/if}
+				</button>
+				<a href="/lessons" class="btn btn-ghost">All Lessons</a>
+			</div>
 		</div>
-	</div>
-	<div class="stat-card">
-		<div class="stat-label">Lessons Completed</div>
-		<div class="stat-value">
-			{workspace.completedLessonsCount}
-			<span class="stat-unit">/ {workspace.state.lessons.length}</span>
-		</div>
-		<div class="stat-sub">{activePhase.code} · {activePhase.timeline30m}</div>
-	</div>
-	<div class="stat-card">
-		<div class="stat-label">Vocabulary Bank</div>
-		<div class="stat-value">
-			{workspace.state.vocab.length} <span class="stat-unit">words</span>
-		</div>
-		<div class="stat-sub">
-			{workspace.masteredVocabCount} mastered · {GRADED_STORIES.length} graded stories
-		</div>
-	</div>
+	{/if}
 </section>
 
 <section class="dashboard-grid">
@@ -174,8 +230,8 @@
 			<div class="card-header-copy">
 				<h2 class="card-title">{goalMins}-Minute Focus Timer</h2>
 				<p class="card-desc">
-					Run the full daily session or step through {activePhase.code}'s recommended split. Stays
-					live in the sidebar while you study.
+					Run a full {goalMins}-minute session or study in smaller chunks. Keeps running while you
+					open other tabs.
 				</p>
 			</div>
 			<span class="badge card-header-action {focusTimer.statusBadgeClass}" id="timer-status-badge">
@@ -256,23 +312,36 @@
 	<div class="card">
 		<div class="card-header-row">
 			<div class="card-header-copy">
-				<h2 class="card-title">{weekdayName}'s 30-Min Plan</h2>
-				<p class="card-desc">{stage.label}</p>
+				<h2 class="card-title">{weekdayName}’s Suggested Routine</h2>
+				<p class="card-desc">{stage.label} · Click any step to open the tool</p>
 			</div>
-			<button
-				type="button"
-				class="btn btn-sm btn-ghost card-header-action"
-				onclick={() => void goto('/schedule')}
-			>
+			<a href="/schedule" class="btn btn-sm btn-ghost card-header-action">
 				Full Week <Icon name="arrowRight" size={13} />
-			</button>
+			</a>
 		</div>
 
+		{#if isNewLearner}
+			<div class="callout" style="margin-top:12px;">
+				<strong>First day?</strong> Start with <strong>Lesson 1</strong> above before following this
+				day-of-week routine.
+			</div>
+		{/if}
+
 		<ul class="plan-block-list">
-			{#each todayPlan.blocks as blk, idx (idx)}
+			{#each todayBlocks as blk, idx (idx)}
 				<li class="plan-block-item">
 					<span class="plan-step-num">{idx + 1}</span>
-					<span>{blk}</span>
+					<div class="plan-block-body">
+						{#if blk.time}
+							<span class="plan-time-pill">{blk.time}</span>
+						{/if}
+						<span>{blk.task}</span>
+					</div>
+					{#if blk.link}
+						<a href={blk.link.href} class="btn btn-xs plan-block-go">
+							{blk.link.label} <Icon name="arrowRight" size={11} />
+						</a>
+					{/if}
 				</li>
 			{/each}
 		</ul>
@@ -294,28 +363,46 @@
 			<button
 				type="button"
 				class="btn btn-xs"
-				onclick={() => void goto('/practice?tab=typing')}
+				onclick={() => void goto('/practice?tab=flashcards')}
 			>
-				<Icon name="keyboard" size={13} /> Typing &amp; Voice
+				<Icon name="cards" size={13} /> Flashcards
 			</button>
 		</div>
+	</div>
+</section>
 
-		{#if nextLesson}
-			<div class="next-lesson-box">
-				<div class="next-lesson-copy">
-					<div class="section-kicker accent">Next Up Lesson</div>
-					<div style="font-weight:700;font-size:14px;margin-top:3px;">{nextLesson.title}</div>
-				</div>
-				<button
-					type="button"
-					class="btn btn-sm btn-primary"
-					id="dash-open-next-lesson"
-					onclick={() => nextLesson && ui.openLessonDrawer(nextLesson.id)}
-				>
-					Open Lesson <Icon name="arrowRight" size={13} />
-				</button>
-			</div>
-		{/if}
+<section class="stats-grid" aria-label="Study overview">
+	<div class="stat-card">
+		<div class="stat-label">Study Streak</div>
+		<div class="stat-value">
+			{streak} <span class="stat-unit">{streak === 1 ? 'day' : 'days'}</span>
+		</div>
+		<div class="stat-sub">Today: <strong>{todayMins} / {goalMins} min</strong></div>
+	</div>
+	<div class="stat-card">
+		<div class="stat-label">Total Study Time</div>
+		<div class="stat-value">{(totalMins / 60).toFixed(1)} <span class="stat-unit">hrs</span></div>
+		<div class="stat-sub">
+			{totalMins} min across {workspace.state.studyLogs.length}
+			{workspace.state.studyLogs.length === 1 ? 'session' : 'sessions'}
+		</div>
+	</div>
+	<div class="stat-card">
+		<div class="stat-label">Lessons Done</div>
+		<div class="stat-value">
+			{workspace.completedLessonsCount}
+			<span class="stat-unit">/ {workspace.state.lessons.length}</span>
+		</div>
+		<div class="stat-sub">{activePhase.code} · {activePhase.timeline30m}</div>
+	</div>
+	<div class="stat-card">
+		<div class="stat-label">Vocabulary Bank</div>
+		<div class="stat-value">
+			{workspace.state.vocab.length} <span class="stat-unit">words</span>
+		</div>
+		<div class="stat-sub">
+			{workspace.masteredVocabCount} mastered · {GRADED_STORIES.length} graded stories
+		</div>
 	</div>
 </section>
 
@@ -359,7 +446,7 @@
 		<div class="card-header-row">
 			<div class="card-header-copy">
 				<h2 class="card-title">Recent Study Logs</h2>
-				<p class="card-desc">Track every completed session toward fluency.</p>
+				<p class="card-desc">Every completed session builds your habit.</p>
 			</div>
 			<button
 				type="button"
@@ -374,7 +461,7 @@
 		{#if recentLogs.length === 0}
 			<div class="empty-state" style="margin-top:14px;padding:24px;">
 				No sessions logged yet. Start the timer above or click <strong>+ Quick {goalMins}m</strong>
-				after completing Day 1.
+				after finishing Day 1.
 			</div>
 		{:else}
 			<div class="log-list">

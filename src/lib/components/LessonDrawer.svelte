@@ -6,18 +6,33 @@
 	import type { LessonStatus } from '#lib/types/domain';
 	import { countMarkdownCheckboxes, renderMarkdown } from '#lib/utils/markdown';
 	import { speakMandarin } from '#lib/utils/speech';
-	import { tagBadgeClass } from '#lib/utils/state-utils';
+	import { sortLessonsByCurriculum, tagBadgeClass } from '#lib/utils/state-utils';
 	import Icon, { type IconName } from './Icon.svelte';
 
 	const workspace = getWorkspace();
 	const ui = getUi();
 
 	let drawerPanelEl: HTMLDivElement | undefined = $state();
+	let drawerBodyEl: HTMLDivElement | undefined = $state();
 	let previouslyFocusedEl: HTMLElement | null = null;
+
+	let sortedLessons = $derived(
+		sortLessonsByCurriculum(workspace.state.lessons, workspace.state.phases)
+	);
 
 	let lesson = $derived(
 		ui.activeDrawerLessonId
 			? workspace.state.lessons.find((l) => l.id === ui.activeDrawerLessonId) || null
+			: null
+	);
+
+	let currentLessonIdx = $derived(
+		lesson ? sortedLessons.findIndex((l) => l.id === lesson.id) : -1
+	);
+	let prevLesson = $derived(currentLessonIdx > 0 ? sortedLessons[currentLessonIdx - 1] : null);
+	let nextLesson = $derived(
+		currentLessonIdx >= 0 && currentLessonIdx < sortedLessons.length - 1
+			? sortedLessons[currentLessonIdx + 1]
 			: null
 	);
 
@@ -38,6 +53,9 @@
 		lesson?.storyId ? GRADED_STORIES.find((s) => s.id === lesson.storyId) || null : null
 	);
 	let guideChecks = $derived(countMarkdownCheckboxes(lesson?.guide || ''));
+	let guideProgressPct = $derived(
+		guideChecks.total > 0 ? Math.round((guideChecks.done / guideChecks.total) * 100) : 0
+	);
 	let guideHtml = $derived(
 		lesson?.guide ? renderMarkdown(lesson.guide, { interactiveChecks: true }) : ''
 	);
@@ -83,12 +101,12 @@
 	let loadedLessonId = $state<string | null>(null);
 
 	let saveIndicator = $derived.by(() => {
-		if (notesDirty) return 'Saving...';
-		if (!workspace.authUser) return 'Saved locally';
+		if (notesDirty) return 'Saving…';
+		if (!workspace.authUser) return 'Saved on this device';
 		if (workspace.syncStatus === 'offline') return 'Saved locally (offline)';
-		if (workspace.syncStatus === 'syncing') return 'Syncing to Supabase...';
+		if (workspace.syncStatus === 'syncing') return 'Saving to cloud…';
 		if (workspace.syncStatus === 'error') return 'Saved locally (sync pending)';
-		return 'Auto-saved to Supabase';
+		return 'Saved to cloud';
 	});
 
 	$effect(() => {
@@ -101,7 +119,10 @@
 			draftNotes = lesson.userNotes || '';
 			notesDirty = false;
 			selectedMaterialToAttach = '';
-			queueMicrotask(() => drawerPanelEl?.focus());
+			queueMicrotask(() => {
+				if (drawerBodyEl) drawerBodyEl.scrollTop = 0;
+				drawerPanelEl?.focus();
+			});
 		} else if (!lesson && loadedLessonId) {
 			flushNotes();
 			loadedLessonId = null;
@@ -158,9 +179,33 @@
 		void goto(href);
 	}
 
+	function switchLesson(targetId: string) {
+		flushNotes();
+		ui.openLessonDrawer(targetId);
+	}
+
+	async function completeAndNext() {
+		if (!lesson) return;
+		const current = lesson;
+		const upcoming = nextLesson;
+		if (current.status !== 'completed') {
+			await workspace.setLessonStatus(current.id, 'completed');
+		}
+		if (upcoming) {
+			if (upcoming.status === 'not_started') {
+				await workspace.setLessonStatus(upcoming.id, 'in_progress');
+			}
+			ui.showToast(`Completed "${current.title}"! Moving to next lesson.`, 'success');
+			switchLesson(upcoming.id);
+		} else {
+			ui.showToast(`Completed "${current.title}"! You reached the end of the roadmap!`, 'success');
+			closeDrawer();
+		}
+	}
+
 	function getNotesPlaceholder(phaseId: string): string {
 		if (phaseId === 'phase-0')
-			return 'Practice typing nihao, qingwen, xiexie, or jot down tricky tone pairs...';
+			return 'Jot down tricky tones, words you want to remember, or practice typing Pinyin...';
 		if (phaseId === 'phase-1' || phaseId === 'phase-2')
 			return 'Write 3–4 original Mandarin sentences or travel/daily phrases from this lesson...';
 		return 'Draft workplace replies, technical terms, or formal/spoken rewrites for this lesson...';
@@ -211,11 +256,11 @@
 	}
 
 	const TONE_QUICK_ITEMS = [
-		{ t: '1st (55)', zh: '妈', py: 'mā', desc: 'High flat' },
-		{ t: '2nd (35)', zh: '麻', py: 'má', desc: 'Rising' },
-		{ t: '3rd (21)', zh: '马', py: 'mǎ', desc: 'Low flat' },
-		{ t: '4th (51)', zh: '骂', py: 'mà', desc: 'Sharp fall' },
-		{ t: 'Neutral', zh: '吗', py: 'ma', desc: 'Light tap' }
+		{ t: '1st · ˉ', zh: '妈', py: 'mā', desc: 'High & flat' },
+		{ t: '2nd · ˊ', zh: '麻', py: 'má', desc: 'Rising ("huh?")' },
+		{ t: '3rd · ˇ', zh: '马', py: 'mǎ', desc: 'Low & soft' },
+		{ t: '4th · ˋ', zh: '骂', py: 'mà', desc: 'Sharp drop' },
+		{ t: 'Neutral · ·', zh: '吗', py: 'ma', desc: 'Light tap' }
 	];
 </script>
 
@@ -262,7 +307,8 @@
 				</button>
 			</div>
 
-			<div class="drawer-body">
+			<div class="drawer-body" bind:this={drawerBodyEl}>
+				<!-- Compact Status & Time Logging Bar -->
 				<div class="drawer-status-bar">
 					<div style="display:flex;align-items:center;gap:8px;">
 						<label
@@ -283,82 +329,106 @@
 							<option value="completed">Completed</option>
 						</select>
 					</div>
-					<div style="display:flex;gap:6px;flex-wrap:wrap;">
+					<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
 						<button type="button" class="btn btn-sm btn-jade" onclick={handleLogTime}>
 							+ Log {lesson.durationMin || 30}m
 						</button>
 						<button
 							type="button"
-							class="btn btn-sm"
+							class="btn btn-sm btn-ghost"
 							onclick={() => lesson && ui.openModal({ kind: 'lessonForm', existing: lesson })}
 						>
 							Edit
 						</button>
-						<button type="button" class="btn btn-sm btn-danger" onclick={handleDeleteLesson}>
-							Delete
+						<button
+							type="button"
+							class="icon-btn danger-hover"
+							title="Delete lesson"
+							aria-label="Delete lesson"
+							onclick={handleDeleteLesson}
+						>
+							<Icon name="trash" size={15} />
 						</button>
 					</div>
 				</div>
 
-				<!-- Recommended Tools & Handbooks -->
+				<!-- 1. Step-by-Step Lesson Guide (Hero of the drawer!) -->
+				{#if lesson.guide}
+					<div>
+						<div
+							style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;"
+						>
+							<span class="section-kicker accent">Step-by-Step Lesson Guide</span>
+							{#if guideChecks.total > 0}
+								<span
+									class="badge {guideChecks.done === guideChecks.total ? 'badge-jade' : ''}"
+									id="drawer-guide-progress"
+								>
+									{guideChecks.done}/{guideChecks.total} steps done
+								</span>
+							{/if}
+						</div>
+						{#if guideChecks.total > 0}
+							<div class="progress-track" style="margin-bottom:10px;">
+								<div
+									class="progress-fill {guideChecks.done === guideChecks.total ? 'jade' : ''}"
+									style="width:{guideProgressPct}%"
+								></div>
+							</div>
+						{/if}
+						<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+						<div
+							class="md-prose card"
+							id="drawer-lesson-guide"
+							style="padding:16px 18px;"
+							onchange={handleGuideChange}
+						>
+							{@html guideHtml}
+						</div>
+					</div>
+				{/if}
+
+				<!-- 2. Recommended Tools & Linked Handbooks for THIS lesson -->
 				<div>
-					<div class="section-kicker accent" style="margin-bottom:8px;">
-						Recommended Tools &amp; Handbooks
+					<div class="section-kicker" style="margin-bottom:8px;">
+						Tools &amp; Handbooks for This Lesson
 					</div>
 
-					<div class="drawer-tools-primary">
-						{#if linkedStory}
-							<button
-								type="button"
-								class="btn btn-sm btn-primary"
-								onclick={() => launchRoute(`/stories?story=${encodeURIComponent(linkedStory.id)}`)}
-							>
-								<Icon name="book" size={14} />
-								Open Story: <span lang="zh-CN">{linkedStory.title}</span>
-							</button>
-						{/if}
-						{#if primaryTool}
-							<button
-								type="button"
-								class="btn btn-sm btn-primary"
-								onclick={() => launchRoute(primaryTool.href)}
-							>
-								{#if primaryTool.icon}
-									<Icon name={primaryTool.icon} size={14} />
-								{:else if primaryTool.hanziIcon}
-									<span lang="zh-CN" style="font-weight:700;">{primaryTool.hanziIcon}</span>
-								{/if}
-								Open {primaryTool.label}
-							</button>
-						{/if}
-					</div>
-
-					<div class="drawer-tools-secondary">
-						{#each secondaryTools as tool (tool.key)}
-							<button
-								type="button"
-								class="btn btn-xs"
-								onclick={() => launchRoute(tool.href)}
-							>
-								{#if tool.icon}
-									<Icon name={tool.icon} size={14} />
-								{:else if tool.hanziIcon}
-									<span lang="zh-CN" style="font-weight:700;">{tool.hanziIcon}</span>
-								{/if}
-								{tool.label}
-							</button>
-						{/each}
-					</div>
+					{#if linkedStory || primaryTool}
+						<div class="drawer-tools-primary">
+							{#if primaryTool}
+								<button
+									type="button"
+									class="btn btn-sm btn-primary"
+									onclick={() => launchRoute(primaryTool.href)}
+								>
+									{#if primaryTool.icon}
+										<Icon name={primaryTool.icon} size={14} />
+									{:else if primaryTool.hanziIcon}
+										<span lang="zh-CN" style="font-weight:700;">{primaryTool.hanziIcon}</span>
+									{/if}
+									Open {primaryTool.label}
+								</button>
+							{/if}
+							{#if linkedStory}
+								<button
+									type="button"
+									class="btn btn-sm btn-jade"
+									onclick={() => launchRoute(`/stories?story=${encodeURIComponent(linkedStory.id)}`)}
+								>
+									<Icon name="book" size={14} />
+									Read Story: <span lang="zh-CN">{linkedStory.title}</span> ({linkedStory.titleEn})
+								</button>
+							{/if}
+						</div>
+					{/if}
 
 					{#if linkedMaterials.length > 0}
 						<div class="drawer-materials-grid">
 							{#each linkedMaterials as m (m.id)}
 								<div class="drawer-mat-chip">
 									<div style="min-width:0;flex:1;">
-										<div
-											style="font-weight:650;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
-											title={m.title}
-										>
+										<div class="drawer-mat-title" title={m.title}>
 											{m.title}
 										</div>
 										<div style="font-size:11.5px;color:var(--ink-muted);">{m.type}</div>
@@ -387,62 +457,55 @@
 						</div>
 					{/if}
 
-					{#if availableToLink.length > 0}
-						<div class="drawer-attach-row">
-							<select
-								class="select"
-								bind:value={selectedMaterialToAttach}
-								aria-label="Attach material from Vault"
-							>
-								<option value="">+ Attach handbook, note, or file from Vault...</option>
-								{#each availableToLink as m (m.id)}
-									<option value={m.id}>{m.title} ({m.type})</option>
-								{/each}
-							</select>
-							<button
-								type="button"
-								class="btn btn-sm"
-								style="flex-shrink:0;"
-								disabled={!selectedMaterialToAttach}
-								onclick={handleAttachMaterial}
-							>
-								Attach
-							</button>
+					<details class="help-details" style="margin-top:8px;">
+						<summary>More practice tools &amp; attach study files</summary>
+						<div class="drawer-tools-secondary" style="margin-top:10px;">
+							{#each secondaryTools as tool (tool.key)}
+								<button
+									type="button"
+									class="btn btn-xs"
+									onclick={() => launchRoute(tool.href)}
+								>
+									{#if tool.icon}
+										<Icon name={tool.icon} size={14} />
+									{:else if tool.hanziIcon}
+										<span lang="zh-CN" style="font-weight:700;">{tool.hanziIcon}</span>
+									{/if}
+									{tool.label}
+								</button>
+							{/each}
 						</div>
-					{/if}
+						{#if availableToLink.length > 0}
+							<div class="drawer-attach-row">
+								<select
+									class="select"
+									bind:value={selectedMaterialToAttach}
+									aria-label="Attach material from Study Vault"
+								>
+									<option value="">+ Attach handbook, note, or file from Study Vault…</option>
+									{#each availableToLink as m (m.id)}
+										<option value={m.id}>{m.title} ({m.type})</option>
+									{/each}
+								</select>
+								<button
+									type="button"
+									class="btn btn-sm"
+									style="flex-shrink:0;"
+									disabled={!selectedMaterialToAttach}
+									onclick={handleAttachMaterial}
+								>
+									Attach
+								</button>
+							</div>
+						{/if}
+					</details>
 				</div>
 
-				{#if lesson.guide}
-					<div>
-						<div
-							style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;"
-						>
-							<span class="section-kicker">Lesson Guide (Check Off Steps)</span>
-							{#if guideChecks.total > 0}
-								<span
-									class="badge {guideChecks.done === guideChecks.total ? 'badge-jade' : ''}"
-									id="drawer-guide-progress"
-								>
-									{guideChecks.done}/{guideChecks.total} done
-								</span>
-							{/if}
-						</div>
-						<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-						<div
-							class="md-prose card"
-							id="drawer-lesson-guide"
-							style="padding:16px 18px;"
-							onchange={handleGuideChange}
-						>
-							{@html guideHtml}
-						</div>
-					</div>
-				{/if}
-
+				<!-- 3. Inline 5 Tones Audio Bar -->
 				{#if lesson.showToneQuickBar}
 					<div>
 						<div class="section-kicker" style="margin-bottom:8px;">
-							Built-In Audio Practice: 4 Tones + Neutral (Click to Hear)
+							5 Tones Audio Bar (Tap Each Card &amp; Repeat Aloud)
 						</div>
 						<div class="drawer-tone-bar">
 							{#each TONE_QUICK_ITEMS as item (item.t)}
@@ -462,6 +525,7 @@
 					</div>
 				{/if}
 
+				<!-- 4. Lesson Vocabulary Audio Cards -->
 				{#if lessonVocab.length > 0}
 					<div>
 						<div
@@ -504,12 +568,13 @@
 					</div>
 				{/if}
 
+				<!-- 5. Personal Study Notes -->
 				<div>
 					<div
 						style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"
 					>
 						<label for="drawer-notes-input" class="section-kicker">
-							Your Lesson Notes (Markdown)
+							Your Lesson Notes
 						</label>
 						<span style="font-size:11.5px;color:var(--ink-muted);" id="notes-save-indicator">
 							{saveIndicator}
@@ -518,11 +583,34 @@
 					<textarea
 						class="textarea"
 						id="drawer-notes-input"
-						rows="5"
+						rows="4"
 						placeholder={getNotesPlaceholder(lesson.phaseId)}
 						value={draftNotes}
 						oninput={handleNotesInput}
 					></textarea>
+				</div>
+
+				<!-- 6. Lesson Completion & Next Step Navigation -->
+				<div class="drawer-footer-nav">
+					{#if prevLesson}
+						<button
+							type="button"
+							class="btn btn-sm btn-ghost"
+							onclick={() => prevLesson && switchLesson(prevLesson.id)}
+						>
+							<Icon name="arrowLeft" size={13} /> Previous
+						</button>
+					{:else}
+						<span></span>
+					{/if}
+					<button type="button" class="btn btn-primary" onclick={() => void completeAndNext()}>
+						{#if nextLesson}
+							{lesson.status === 'completed' ? 'Next Lesson' : 'Complete & Next Lesson'}
+							<Icon name="arrowRight" size={14} />
+						{:else}
+							<Icon name="check" size={14} /> Finish Lesson
+						{/if}
+					</button>
 				</div>
 			</div>
 		</div>

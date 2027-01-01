@@ -3,6 +3,7 @@
 	import { getUi } from '#lib/stores/context.svelte';
 	import { speakMandarin } from '#lib/utils/speech';
 	import Icon from '#lib/components/Icon.svelte';
+	import Term from '#lib/components/Term.svelte';
 
 	const ui = getUi();
 	let mode = $state<'anatomy' | 'radicals'>('anatomy');
@@ -42,6 +43,13 @@
 		if (!ok) ui.showToast('Speech synthesis unavailable in this browser.', 'error');
 	}
 </script>
+
+<div class="callout" style="margin-bottom:14px;">
+	<strong>Characters aren’t random drawings:</strong> most combine a
+	<Term id="radical">radical</Term> (a meaning building block, like <strong>氵</strong> for water)
+	with a sound hint. Switch between <strong>Character Breakdown</strong> and the
+	<strong>18 Core Radicals</strong> below.
+</div>
 
 <div class="filter-bar">
 	<input

@@ -99,7 +99,7 @@
 
 				if (!record || !record.blob) {
 					errorMsg =
-						'File binary not found locally. Sign in to Supabase Cloud if it was uploaded on another device.';
+						'This file is not stored on this device. Sign in to Cloud Sync if you uploaded it on another device.';
 					return;
 				}
 

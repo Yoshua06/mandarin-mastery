@@ -46,6 +46,48 @@ export function isSpeechSupported(): boolean {
 	return typeof window !== 'undefined' && 'speechSynthesis' in window;
 }
 
+export type ChineseVoiceStatus = 'unsupported' | 'missing' | 'available';
+
+export interface ChineseVoiceInfo {
+	status: ChineseVoiceStatus;
+	voiceName: string | null;
+}
+
+/**
+ * Resolves whether the browser can pronounce Mandarin. Browsers load their voice
+ * list lazily, so we wait briefly for `voiceschanged` before concluding a voice is missing.
+ */
+export function detectChineseVoice(timeoutMs = 2000): Promise<ChineseVoiceInfo> {
+	if (!isSpeechSupported()) return Promise.resolve({ status: 'unsupported', voiceName: null });
+
+	const resolveNow = (): ChineseVoiceInfo | null => {
+		const voices = window.speechSynthesis.getVoices() || [];
+		if (!voices.length) return null;
+		const voice = pickChineseVoice();
+		return voice
+			? { status: 'available', voiceName: voice.name }
+			: { status: 'missing', voiceName: null };
+	};
+
+	const immediate = resolveNow();
+	if (immediate) return Promise.resolve(immediate);
+
+	return new Promise((resolve) => {
+		let settled = false;
+		const finish = () => {
+			if (settled) return;
+			settled = true;
+			window.speechSynthesis.removeEventListener?.('voiceschanged', onChange);
+			resolve(resolveNow() || { status: 'missing', voiceName: null });
+		};
+		const onChange = () => {
+			if (resolveNow()) finish();
+		};
+		window.speechSynthesis.addEventListener?.('voiceschanged', onChange);
+		setTimeout(finish, timeoutMs);
+	});
+}
+
 export function stopMandarinSpeech(): void {
 	sequenceToken += 1;
 	if (sequenceTimer) {

@@ -9,11 +9,12 @@
 	import LessonDrawer from '#lib/components/LessonDrawer.svelte';
 	import ModalHost from '#lib/components/modals/ModalHost.svelte';
 	import ToastStack from '#lib/components/ToastStack.svelte';
+	import VoiceBanner from '#lib/components/VoiceBanner.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
 
-	const BASE_TITLE = 'HanziPath · 汉语之路 — Self-Contained Mandarin Learning Platform';
+	const BASE_TITLE = 'HanziPath · 汉语之路 — Learn Mandarin Chinese from Zero';
 	const { workspace, focusTimer, ui } = initAppContext();
 
 	// Seed request-isolated SSR store synchronously so initial HTML reflects authenticated user state
@@ -97,13 +98,16 @@
 	<title>{BASE_TITLE}</title>
 	<meta
 		name="description"
-		content="100% self-contained Simplified Mandarin learning platform with built-in Pinyin Chart, Ear Trainer, Graded Stories, Grammar Handbook, Character Explorer, Typing & Voice Studio, and Supabase Realtime sync."
+		content="Learn Mandarin Chinese from zero, step by step, in 30 minutes a day. Free self-paced course with audio for every word, tone training, graded stories, grammar, flashcards and a beginner-friendly Start Here guide."
 	/>
 </svelte:head>
+
+<a class="skip-link" href="#main-content">Skip to content</a>
 
 <div class="app-shell">
 	<Sidebar />
 	<main class="main-content" id="main-content">
+		<VoiceBanner />
 		{@render children()}
 	</main>
 </div>

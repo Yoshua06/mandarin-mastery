@@ -11,8 +11,15 @@
 	let deckFilter = $state('all');
 	let index = $state(0);
 	let flipped = $state(false);
-	let showFrontPinyin = $state(false);
+	let showFrontPinyin = $state(workspace.state.profile.activePhaseId === 'phase-0');
+	let userToggledFrontPinyin = $state(false);
 	let shuffledOrder = $state<string[] | null>(null);
+
+	$effect(() => {
+		if (workspace.hydrated && !userToggledFrontPinyin) {
+			showFrontPinyin = workspace.state.profile.activePhaseId === 'phase-0';
+		}
+	});
 
 	let needsPracticeCount = $derived.by(() => {
 		const nowIso = new Date().toISOString();
@@ -117,7 +124,10 @@
 	<button
 		type="button"
 		class="btn btn-sm {showFrontPinyin ? 'btn-primary' : ''}"
-		onclick={() => (showFrontPinyin = !showFrontPinyin)}
+		onclick={() => {
+			userToggledFrontPinyin = true;
+			showFrontPinyin = !showFrontPinyin;
+		}}
 	>
 		Front Pinyin: {showFrontPinyin ? 'ON' : 'OFF'}
 	</button>
@@ -163,7 +173,7 @@
 			{#if showFrontPinyin || flipped}
 				<div class="flashcard-pinyin">
 					{card.pinyin}
-					{#if card.tones}· {card.tones}{/if}
+					{#if card.tones}· Tones {card.tones}{/if}
 				</div>
 			{/if}
 
@@ -210,8 +220,30 @@
 					{/if}
 				</div>
 			{:else}
-				<div style="margin-top:18px;font-size:13px;color:var(--ink-muted);">
-					Click card or press Space to reveal Pinyin &amp; meaning
+				<div class="speak-group" style="margin-top:14px;">
+					<button
+						type="button"
+						class="btn btn-sm"
+						onclick={(e) => {
+							e.stopPropagation();
+							card && play(card.hanzi, false);
+						}}
+					>
+						<Icon name="volume" size={13} /> Listen
+					</button>
+					<button
+						type="button"
+						class="btn btn-sm"
+						onclick={(e) => {
+							e.stopPropagation();
+							card && play(card.hanzi, true);
+						}}
+					>
+						<Icon name="slow" size={13} /> 0.6x
+					</button>
+				</div>
+				<div style="margin-top:14px;font-size:13px;color:var(--ink-muted);">
+					Tap card or press Space to check the meaning
 				</div>
 			{/if}
 		</div>
@@ -268,5 +300,10 @@
 				<Icon name="arrowRight" size={14} />
 			</button>
 		</div>
+
+		<p class="card-desc" style="text-align:center;margin-top:10px;font-size:12px;">
+			Cards you rate <strong>Again</strong> return soon; cards rated <strong>Mastered</strong> return
+			after 4–10 days so you remember them long-term.
+		</p>
 	</div>
 {/if}

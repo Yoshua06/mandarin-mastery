@@ -22,28 +22,24 @@
 	let syncTitle = $derived.by(() => {
 		if (workspace.syncStatus === 'syncing') {
 			return workspace.pendingOpsCount > 0
-				? `Syncing (${workspace.pendingOpsCount})...`
-				: 'Supabase Syncing...';
+				? `Saving (${workspace.pendingOpsCount})…`
+				: 'Syncing…';
 		}
 		if (workspace.syncStatus === 'offline' && workspace.authUser) {
 			return workspace.pendingOpsCount > 0
-				? `Offline · ${workspace.pendingOpsCount} queued`
-				: 'Offline Mode';
+				? `Offline · ${workspace.pendingOpsCount} saved locally`
+				: 'Offline · Saved locally';
 		}
-		if (workspace.syncStatus === 'error' && workspace.authUser) return 'Sync Issue · Retry';
-		if (workspace.authUser) return 'Supabase Realtime';
-		return 'Supabase Cloud';
+		if (workspace.syncStatus === 'error' && workspace.authUser) return 'Sync paused · Retry';
+		if (workspace.authUser) return 'Cloud Backup Active';
+		return 'Save & Sync Progress';
 	});
 
 	let syncSub = $derived.by(() => {
 		if (workspace.authUser) {
-			const email = workspace.authUser.email || 'Signed in';
-			if (workspace.lastSyncMs !== null && workspace.syncStatus === 'synced') {
-				return `${email} · ${workspace.lastSyncMs}ms`;
-			}
-			return email;
+			return workspace.authUser.email || 'Signed in';
 		}
-		return 'Local mode · Sign in to sync';
+		return 'Saved on this device · Sign in to sync';
 	});
 
 	function handleNavClick() {
@@ -68,7 +64,7 @@
 		type="button"
 		class="icon-btn"
 		id="mobile-menu-btn"
-		aria-label="Toggle navigation"
+		aria-label="Open navigation menu"
 		aria-expanded={ui.mobileSidebarOpen}
 		aria-controls="sidebar"
 		onclick={() => ui.toggleMobileSidebar()}
@@ -99,11 +95,11 @@
 			type="button"
 			class="btn btn-sm btn-ghost"
 			id="mobile-sync-btn"
-			title="Supabase Cloud Sync"
+			title="Save & Sync Progress"
 			onclick={() => ui.openModal({ kind: 'cloud' })}
 		>
 			<span class="sync-dot {syncDotClass}"></span>
-			<span>Cloud</span>
+			<span>{workspace.authUser ? 'Synced' : 'Sync'}</span>
 		</button>
 	</div>
 </header>
@@ -115,17 +111,27 @@
 	aria-label="Workspace navigation"
 >
 	<div class="sidebar-top">
-		<a href="/" class="brand" onclick={handleNavClick}>
-			<div class="seal-badge" aria-hidden="true">汉</div>
-			<div class="brand-text">
-				<div class="brand-title">
-					HanziPath <span class="hanzi-sub" lang="zh-CN">汉语之路</span>
+		<div class="brand-row">
+			<a href="/" class="brand" onclick={handleNavClick}>
+				<div class="seal-badge" aria-hidden="true">汉</div>
+				<div class="brand-text">
+					<div class="brand-title">
+						HanziPath <span class="hanzi-sub" lang="zh-CN">汉语之路</span>
+					</div>
+					<div class="brand-meta" id="brand-meta">
+						{workspace.state.profile.script} Chinese · {workspace.state.profile.dailyGoalMin}m/day
+					</div>
 				</div>
-				<div class="brand-meta" id="brand-meta">
-					{workspace.state.profile.script} · {workspace.state.profile.dailyGoalMin}m/day
-				</div>
-			</div>
-		</a>
+			</a>
+			<button
+				type="button"
+				class="icon-btn sidebar-close-btn"
+				aria-label="Close navigation menu"
+				onclick={() => ui.closeMobileSidebar()}
+			>
+				<Icon name="close" size={18} />
+			</button>
+		</div>
 
 		<nav class="nav-list" aria-label="Main navigation">
 			<a
@@ -135,7 +141,17 @@
 				onclick={handleNavClick}
 			>
 				<Icon name="clock" size={17} />
-				<span class="nav-label">Today &amp; Timer</span>
+				<span class="nav-label">Today</span>
+			</a>
+
+			<a
+				href="/guide"
+				class="nav-item {isActive('/guide') ? 'active' : ''}"
+				aria-current={isActive('/guide') ? 'page' : undefined}
+				onclick={handleNavClick}
+			>
+				<Icon name="compass" size={17} />
+				<span class="nav-label">Start Here</span>
 			</a>
 
 			<a
@@ -145,7 +161,7 @@
 				onclick={handleNavClick}
 			>
 				<Icon name="bookmark" size={17} />
-				<span class="nav-label">Lessons &amp; Roadmap</span>
+				<span class="nav-label">Lessons</span>
 				<span class="nav-pill" id="nav-lessons-count">
 					{workspace.completedLessonsCount}/{workspace.state.lessons.length}
 				</span>
@@ -169,7 +185,7 @@
 				onclick={handleNavClick}
 			>
 				<Icon name="languages" size={17} />
-				<span class="nav-label">Practice Studio</span>
+				<span class="nav-label">Practice</span>
 				<span class="nav-pill" id="nav-vocab-count">{workspace.state.vocab.length}</span>
 			</a>
 
@@ -180,7 +196,7 @@
 				onclick={handleNavClick}
 			>
 				<Icon name="folder" size={17} />
-				<span class="nav-label">Materials Vault</span>
+				<span class="nav-label">Study Vault</span>
 				<span class="nav-pill" id="nav-vault-count">{workspace.state.materials.length}</span>
 			</a>
 
@@ -191,7 +207,7 @@
 				onclick={handleNavClick}
 			>
 				<Icon name="calendar" size={17} />
-				<span class="nav-label">30-Min Schedule</span>
+				<span class="nav-label">Weekly Plan</span>
 			</a>
 		</nav>
 	</div>

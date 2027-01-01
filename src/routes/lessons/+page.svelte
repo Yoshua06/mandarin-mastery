@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import { countMarkdownCheckboxes } from '#lib/utils/markdown';
+	import { findNextLesson } from '#lib/utils/guidance';
 	import { sortLessonsByCurriculum, tagBadgeClass } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+	import Term from '#lib/components/Term.svelte';
 
 	const workspace = getWorkspace();
 	const ui = getUi();
@@ -24,9 +26,20 @@
 		selectedPhaseFilter = phaseId;
 	}
 
+	let sortedAllLessons = $derived(
+		sortLessonsByCurriculum(workspace.state.lessons, workspace.state.phases)
+	);
+	let nextLesson = $derived(
+		findNextLesson(sortedAllLessons, workspace.state.profile.activePhaseId || 'phase-0')
+	);
+
 	let phaseObj = $derived(
 		selectedPhaseFilter === 'all' ? null : workspace.getPhaseById(selectedPhaseFilter) || null
 	);
+	let phaseMilestonesDone = $derived(
+		phaseObj ? phaseObj.exitChecklist.filter((c) => c.done).length : 0
+	);
+	let phaseMilestonesTotal = $derived(phaseObj ? phaseObj.exitChecklist.length : 0);
 
 	let phaseTabs = $derived.by(() => {
 		const map = new Map<string, { done: number; total: number }>();
@@ -63,7 +76,8 @@
 			});
 		return sortLessonsByCurriculum(filtered, workspace.state.phases).map((lesson) => ({
 			lesson,
-			checks: countMarkdownCheckboxes(lesson.guide)
+			checks: countMarkdownCheckboxes(lesson.guide),
+			isRecommended: nextLesson?.id === lesson.id
 		}));
 	});
 
@@ -99,16 +113,26 @@
 
 <div class="page-header">
 	<div class="page-header-copy">
-		<h1 class="page-title">Lessons &amp; Zero-to-Expert Roadmap</h1>
+		<h1 class="page-title">Lessons &amp; Learning Roadmap</h1>
 		<p class="page-subtitle">
-			HSK 3.0 (Levels 1–9) · Every lesson connects directly to HanziPath’s built-in Pinyin, Ear
-			Trainer, Stories, Grammar, and Vocab studios.
+			Work through the <Term id="phase">phases</Term> in order (from total beginner to
+			<Term id="hsk">HSK</Term> 9). Click any lesson to open its step-by-step checklist and audio.
 		</p>
 	</div>
 	<div class="header-actions">
+		{#if nextLesson}
+			<button
+				type="button"
+				class="btn btn-primary"
+				onclick={() => nextLesson && ui.openLessonDrawer(nextLesson.id)}
+			>
+				<Icon name="play" size={13} />
+				{workspace.completedLessonsCount === 0 ? 'Start Lesson 1' : 'Continue Next Lesson'}
+			</button>
+		{/if}
 		<button
 			type="button"
-			class="btn btn-primary"
+			class="btn"
 			id="add-lesson-btn"
 			onclick={() => ui.openModal({ kind: 'lessonForm', defaultPhaseId: selectedPhaseFilter })}
 		>
@@ -127,7 +151,7 @@
 	>
 		<span class="phase-tab-code">All Phases</span>
 		<span class="phase-tab-meta">
-			{workspace.completedLessonsCount}/{workspace.state.lessons.length} completed
+			{workspace.completedLessonsCount}/{workspace.state.lessons.length} done
 		</span>
 	</button>
 
@@ -137,12 +161,13 @@
 			role="tab"
 			aria-selected={selectedPhaseFilter === p.id}
 			class="phase-tab {selectedPhaseFilter === p.id ? 'active' : ''}"
+			title="{p.code}: {p.title}"
 			onclick={() => selectPhase(p.id)}
 		>
 			<span class="phase-tab-code">
 				{p.code}
 				{#if workspace.state.profile.activePhaseId === p.id}
-					<span style="color:var(--accent);" title="Active phase">●</span>
+					<span style="color:var(--accent);" title="Your current phase">●</span>
 				{/if}
 			</span>
 			<span class="phase-tab-meta">
@@ -153,15 +178,21 @@
 </div>
 
 {#if phaseObj}
-	<section class="phase-banner">
-		<div>
-			<div class="phase-banner-hanzi" lang="zh-CN">{phaseObj.code} · {phaseObj.hanzi}</div>
+	<section class="phase-banner compact">
+		<div class="phase-banner-main">
+			<div class="phase-banner-hanzi">
+				<span>{phaseObj.code}</span>
+				<span aria-hidden="true">·</span>
+				<span lang="zh-CN">{phaseObj.hanzi}</span>
+			</div>
 			<h2>{phaseObj.title}</h2>
 			<p class="card-desc" style="font-size:13.5px;">{phaseObj.description}</p>
 			<div class="phase-specs">
-				<span class="badge badge-vermilion">{phaseObj.hsk} · {phaseObj.cefr}</span>
+				<span class="badge badge-vermilion">
+					<Term id="hsk">{phaseObj.hsk}</Term> · <Term id="cefr">{phaseObj.cefr}</Term>
+				</span>
 				<span class="badge badge-jade">
-					{phaseObj.targetWords.toLocaleString()} words · {phaseObj.targetChars.toLocaleString()} chars
+					Target: {phaseObj.targetWords.toLocaleString()} words · {phaseObj.targetChars.toLocaleString()} chars
 				</span>
 				<span class="badge">{phaseObj.timeline30m} at 30m/day</span>
 				{#if workspace.state.profile.activePhaseId !== phaseObj.id}
@@ -170,29 +201,39 @@
 						class="btn btn-xs btn-primary"
 						onclick={() => phaseObj && void setActivePhase(phaseObj.id, phaseObj.code)}
 					>
-						Set as Active Phase
+						Set as My Current Phase
 					</button>
 				{:else}
-					<span class="badge badge-gold">Active Phase</span>
+					<span class="badge badge-gold">Current Phase</span>
 				{/if}
 			</div>
 		</div>
 
-		<div class="checklist-box">
-			<div class="section-kicker" id="phase-checklist-counter">
-				{phaseObj.code} Exit Milestones ({phaseObj.exitChecklist.filter((c) => c.done).length}/{phaseObj.exitChecklist.length})
+		<details class="checklist-box phase-milestones">
+			<summary class="phase-milestones-summary" id="phase-checklist-counter">
+				<span>
+					<strong>{phaseObj.code} Readiness Checklist</strong>
+					<span class="phase-milestones-hint">
+						({phaseMilestonesDone}/{phaseMilestonesTotal} ready to move on)
+					</span>
+				</span>
+				<span class="badge {phaseMilestonesDone === phaseMilestonesTotal ? 'badge-jade' : ''}">
+					{phaseMilestonesDone}/{phaseMilestonesTotal}
+				</span>
+			</summary>
+			<div class="phase-milestones-list">
+				{#each phaseObj.exitChecklist as c (c.id)}
+					<label class="checklist-item {c.done ? 'done' : ''}">
+						<input
+							type="checkbox"
+							checked={c.done}
+							onchange={() => phaseObj && void workspace.togglePhaseMilestone(phaseObj.id, c.id)}
+						/>
+						<span>{c.text}</span>
+					</label>
+				{/each}
 			</div>
-			{#each phaseObj.exitChecklist as c (c.id)}
-				<label class="checklist-item {c.done ? 'done' : ''}">
-					<input
-						type="checkbox"
-						checked={c.done}
-						onchange={() => phaseObj && void workspace.togglePhaseMilestone(phaseObj.id, c.id)}
-					/>
-					<span>{c.text}</span>
-				</label>
-			{/each}
-		</div>
+		</details>
 	</section>
 {/if}
 
@@ -201,7 +242,7 @@
 		type="search"
 		class="input search-input"
 		id="lesson-search"
-		placeholder="Search lessons, summaries, or personal notes..."
+		placeholder="Search lessons, topics, or your notes..."
 		bind:value={lessonSearch}
 		aria-label="Search lessons"
 	/>
@@ -222,7 +263,7 @@
 		bind:value={lessonTagFilter}
 		aria-label="Filter by focus tag"
 	>
-		<option value="all">All Focuses</option>
+		<option value="all">All Topics</option>
 		<option value="Phonetics">Phonetics</option>
 		<option value="Everyday">Everyday</option>
 		<option value="Travel">Travel</option>
@@ -247,10 +288,10 @@
 	<div class="empty-state">No lessons match your current filter.</div>
 {:else}
 	<div class="lesson-list">
-		{#each filteredLessons as { lesson: l, checks } (l.id)}
+		{#each filteredLessons as { lesson: l, checks, isRecommended } (l.id)}
 			<!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
 			<article
-				class="lesson-card {l.status}"
+				class="lesson-card {l.status} {isRecommended ? 'is-recommended' : ''}"
 				tabindex="0"
 				role="button"
 				onclick={() => ui.openLessonDrawer(l.id)}
@@ -264,18 +305,19 @@
 				<div class="lesson-main">
 					<div class="lesson-title-row">
 						<span class="badge">{workspace.getPhaseById(l.phaseId)?.code || ''}</span>
+						{#if isRecommended}
+							<span class="badge badge-vermilion">Up Next</span>
+						{/if}
 						<span class="lesson-title">{l.title}</span>
 						{#if l.status === 'completed'}
 							<span class="badge badge-jade">Completed</span>
-						{:else if l.status === 'in_progress'}
-							<span class="badge badge-vermilion">In Progress</span>
-						{:else}
-							<span class="badge">Not Started</span>
+						{:else if l.status === 'in_progress' && !isRecommended}
+							<span class="badge badge-gold">In Progress</span>
 						{/if}
 					</div>
 					<p class="lesson-summary">{l.summary || ''}</p>
 					<div class="lesson-meta-row">
-						<span class="badge">{l.durationMin || 30}m</span>
+						<span class="badge">{l.durationMin || 30} min</span>
 						{#each l.tags || [] as t (t)}
 							<span class="badge {tagBadgeClass(t)}">{t}</span>
 						{/each}
@@ -285,7 +327,7 @@
 							</span>
 						{/if}
 						{#if l.storyId}
-							<span class="badge badge-jade">Built-In Story</span>
+							<span class="badge badge-jade">Story Included</span>
 						{/if}
 						{#if l.userNotes?.trim()}
 							<span class="badge">Has Notes</span>
@@ -295,7 +337,17 @@
 				<div class="lesson-actions">
 					<button
 						type="button"
-						class="btn btn-sm"
+						class="btn btn-sm {isRecommended ? 'btn-primary' : ''}"
+						onclick={(e) => {
+							e.stopPropagation();
+							ui.openLessonDrawer(l.id);
+						}}
+					>
+						Open <Icon name="arrowRight" size={13} />
+					</button>
+					<button
+						type="button"
+						class="btn btn-sm btn-ghost"
 						onclick={(e) => void toggleComplete(e, l.id)}
 					>
 						{l.status === 'completed' ? 'Reopen' : 'Mark Done'}

@@ -9,8 +9,8 @@
   --border-strong: #D1C7B6;
 
   --ink-primary: #1B1A17;
-  --ink-secondary: #57524A;
-  --ink-muted: #7C756A;
+  --ink-secondary: #534E46;
+  --ink-muted: #686157;
 
   --accent: #C53A27;
   --accent-btn: #C53A27;
@@ -54,8 +54,8 @@
   --border-strong: #433F38;
 
   --ink-primary: #F3EFE7;
-  --ink-secondary: #B8B1A6;
-  --ink-muted: #8E877B;
+  --ink-secondary: #C2BBB0;
+  --ink-muted: #A29B8E;
 
   --accent: #EA6650;
   --accent-btn: #C83E2B;
@@ -158,13 +158,27 @@ button, input, select, textarea {
   z-index: 20;
 }
 
+.brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px 18px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+
 .brand {
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 4px 8px 18px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 14px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sidebar-close-btn {
+  display: none;
+  flex-shrink: 0;
 }
 
 .brand-text {
@@ -2512,3 +2526,704 @@ button.sidebar-backdrop {
   border: none;
   padding: 0;
 }
+
+a.btn,
+a.btn:hover {
+  text-decoration: none;
+}
+
+/* ==========================================================================
+   Beginner-Friendly Guided UX, Onboarding, Glossary & Accessibility Styles
+   ========================================================================== */
+
+/* Skip to content link (keyboard users) */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 200;
+  background: var(--accent-btn);
+  color: #fff;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  font-weight: 650;
+  font-size: 13px;
+}
+
+.skip-link:focus {
+  left: 12px;
+}
+
+/* Global Audio Warning Banner */
+.app-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  margin-bottom: 18px;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+
+.app-banner.warn {
+  background: var(--gold-soft);
+  border-color: rgba(169, 110, 19, 0.35);
+  color: var(--ink-primary);
+}
+
+.app-banner-text {
+  flex: 1 1 240px;
+  min-width: 0;
+  line-height: 1.45;
+}
+
+/* Guided Start / Continue Hero Card on Today Page */
+.hero-card {
+  background: linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-subtle) 100%);
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+  margin-bottom: 20px;
+  box-shadow: var(--shadow-sm);
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 20px;
+  align-items: center;
+}
+
+.hero-card:not(:has(.hero-mini-steps)) {
+  grid-template-columns: 1fr;
+}
+
+.hero-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hero-title {
+  margin: 6px 0 6px;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.022em;
+  line-height: 1.25;
+}
+
+.hero-desc {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+  max-width: 660px;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 14px;
+}
+
+.hero-mini-steps {
+  list-style: none;
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
+.hero-mini-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.45;
+}
+
+.hero-mini-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 750;
+  font-size: 12px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+/* Clickable Daily Routine & Schedule Items */
+.plan-block-item {
+  align-items: center;
+}
+
+.plan-block-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 7px;
+  line-height: 1.4;
+}
+
+.plan-time-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-block-go {
+  flex-shrink: 0;
+}
+
+.day-card ul.day-task-list {
+  list-style: none;
+  padding-left: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.day-task-item {
+  margin: 0;
+}
+
+.day-task-link,
+.day-task-plain {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font-size: 13px;
+  line-height: 1.4;
+  text-decoration: none;
+  transition: background 0.14s ease, border-color 0.14s ease;
+  border: 1px solid transparent;
+}
+
+.day-task-link:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  text-decoration: none;
+}
+
+.day-task-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.day-task-arrow {
+  color: var(--ink-muted);
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.day-task-link:hover .day-task-arrow {
+  color: var(--accent);
+}
+
+/* Collapsible Readiness Checklist on Lessons Page */
+.phase-banner.compact {
+  grid-template-columns: 1fr;
+  gap: 14px;
+  padding: 18px 20px;
+}
+
+.phase-milestones {
+  padding: 12px 14px;
+}
+
+.phase-milestones-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  list-style: none;
+  user-select: none;
+}
+
+.phase-milestones-summary > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.phase-milestones-summary::-webkit-details-marker {
+  display: none;
+}
+
+.phase-milestones-summary::before {
+  content: '▸';
+  color: var(--accent);
+  font-size: 12px;
+  display: inline-block;
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.phase-milestones[open] .phase-milestones-summary::before {
+  transform: rotate(90deg);
+}
+
+.phase-milestones-hint {
+  color: var(--ink-muted);
+  font-weight: 500;
+  margin-left: 6px;
+  font-size: 12.5px;
+}
+
+.phase-milestones-list {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.lesson-card.is-recommended {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-soft), var(--shadow-sm);
+}
+
+/* Lesson Drawer Refinements */
+.drawer-mat-title {
+  font-weight: 650;
+  font-size: 13px;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.drawer-footer-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+/* Shared Collapsible Help / Setup Details */
+.help-details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  padding: 9px 12px;
+  font-size: 13px;
+}
+
+.help-details summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--ink-primary);
+  user-select: none;
+}
+
+.help-details[open] summary {
+  margin-bottom: 6px;
+}
+
+.os-steps {
+  margin: 6px 0 2px;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+/* Ear Trainer Choice Buttons (clean 2x2 grid, zero mid-phrase wrapping) */
+.quiz-choices {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.quiz-choice-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  text-align: center;
+}
+
+.quiz-choice-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+}
+
+.quiz-key-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.quiz-choice-btn.correct .quiz-key-badge,
+.quiz-choice-btn.wrong .quiz-key-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+.quiz-choice-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.quiz-choice-btn.correct .quiz-choice-sub,
+.quiz-choice-btn.wrong .quiz-choice-sub {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+/* Inline Jargon Glossary Tooltip (<Term>) */
+.term {
+  position: relative;
+  display: inline;
+}
+
+.term-trigger {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  border-bottom: 1.5px dotted var(--accent);
+  cursor: help;
+}
+
+.term-demo {
+  border-bottom: 1.5px dotted var(--accent);
+  font-weight: 650;
+}
+
+.term-tip {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  width: min(260px, 78vw);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--ink-primary);
+  color: var(--bg-surface);
+  font-size: 12.5px;
+  font-weight: 450;
+  line-height: 1.45;
+  text-align: left;
+  box-shadow: var(--shadow-md);
+  z-index: 90;
+}
+
+.term-tip strong {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 12.5px;
+}
+
+.term-tip-link {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #ffd1c7;
+}
+
+[data-theme="dark"] .term-tip {
+  background: #2e2b26;
+  color: #f3efe7;
+  border: 1px solid var(--border-strong);
+}
+
+[data-theme="dark"] .term-tip-link {
+  color: #ff9c8a;
+}
+
+.term:hover .term-tip,
+.term:focus-within .term-tip {
+  display: block;
+}
+
+/* Keep mobile-only sidebar close button hidden on desktop */
+.icon-btn.sidebar-close-btn {
+  display: none;
+}
+
+/* Prevent horizontal scrollbar bleed from offscreen tabs or tooltips */
+.main-content {
+  overflow-x: clip;
+}
+
+/* Start Here Guide Page (/guide) */
+.start-steps {
+  list-style: none;
+  margin: 0 0 22px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.start-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.start-step-num {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--accent-btn);
+  color: #fff;
+  font-weight: 800;
+  font-size: 15px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.start-step-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.start-step-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.voice-check {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.voice-check-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.voice-check-name {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.guide-section {
+  margin-bottom: 24px;
+}
+
+.section-title {
+  margin: 0 0 10px;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.app-map-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.app-map-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--ink-primary);
+  text-decoration: none;
+  transition: border-color 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.app-map-card:hover {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+  text-decoration: none;
+}
+
+.app-map-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.app-map-card strong {
+  display: block;
+  font-size: 14.5px;
+  margin-bottom: 3px;
+}
+
+.app-map-what {
+  display: block;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+}
+
+.glossary-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.glossary-item {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+
+.glossary-item:target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.glossary-item dt {
+  font-weight: 750;
+  font-size: 14.5px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.glossary-zh {
+  font-family: var(--font-hanzi);
+  font-weight: 600;
+  color: var(--accent);
+  font-size: 13.5px;
+}
+
+.glossary-item dd {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+}
+
+.glossary-item dd p {
+  margin: 0;
+}
+
+.glossary-long {
+  margin-top: 5px !important;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+}
+
+.faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.faq-item {
+  background: var(--bg-surface);
+  padding: 12px 15px;
+}
+
+.faq-item p {
+  margin: 6px 0 0;
+  color: var(--ink-secondary);
+  line-height: 1.55;
+}
+
+/* Mobile & Tablet Responsive Overrides for New Components */
+@media (max-width: 960px) {
+  .hero-card {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 780px) {
+  .icon-btn.sidebar-close-btn {
+    display: inline-flex;
+  }
+  .hero-card {
+    padding: 16px;
+  }
+  .hero-title {
+    font-size: 18px;
+  }
+  .start-step {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .phase-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+    gap: 8px;
+  }
+  .phase-tabs .phase-tab {
+    flex: 0 0 auto;
+    min-width: 124px;
+  }
+  .plan-block-item {
+    flex-wrap: wrap;
+  }
+  .plan-block-go {
+    margin-left: auto;
+  }
+  .quiz-choices {
+    grid-template-columns: 1fr;
+  }
+}
+

@@ -141,7 +141,12 @@
 				<div style="display:flex;gap:5px;flex-wrap:wrap;">
 					<span class="badge {tagBadgeClass(v.category)}">{v.category}</span>
 					{#if v.tones}
-						<span class="badge">{v.tones}</span>
+						<span
+							class="badge"
+							title="Tone pattern (1 = high flat, 2 = rising, 3 = low, 4 = falling, 0 = neutral)"
+						>
+							Tones: {v.tones}
+						</span>
 					{/if}
 					{#if v.mastery >= 2}
 						<span class="badge badge-jade">Mastered</span>

@@ -216,13 +216,13 @@ export const INITIAL_LESSONS: Lesson[] = [
     storyId: 'story-p0-coffee',
     labTab: 'pinyin',
     vocabIds: ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10'],
-    summary: 'Complete your entire Day 1 session right inside HanziPath: 4 tones audio, built-in Pinyin Chart, first 10 words, and typing drill.',
-    guide: `### Today's Self-Contained 30-Minute Plan
-- [ ] **Min 0–5 (Keyboard & Setup)**: Enable a **Chinese (Simplified) — Pinyin** keyboard in your OS settings, then click **Read** on the built-in **Tone Sandhi & Pinyin Traps Handbook** above.
-- [ ] **Min 5–12 (The 4 Tones + Neutral)**: Click each button in the **5 Tones Audio Bar** below (\`mā / má / mǎ / mà / ma\`) and mimic the pitch aloud. Remember: in real speech, the 3rd tone stays **low and flat (21)** 90% of the time!
-- [ ] **Min 12–20 (Built-In Pinyin Sound Chart)**: Click **Open Pinyin Chart** above and drill Sound Traps 1–3: \`j / q / x\` (smile, tongue behind bottom teeth), \`zh / ch / sh / r\` (tongue curled back), \`z / c / s\` (flat behind top teeth), and \`ü\` ("ee" tongue + "oo" lips).
-- [ ] **Min 20–27 (First 10 Words Audio)**: Tap 🔊 and 🐢 on all 10 **Lesson Vocabulary Cards** below and repeat each word 3 times aloud: 你好, 谢谢, 请问, 咖啡, 中国, 工作, 电脑, 手机, 北京, 再见.
-- [ ] **Min 27–30 (Typing Check)**: Type \`nihao\`, \`qingwen\`, and \`xiexie, zaijian\` in the Notes box below (or launch **Typing & Voice Studio** above).`,
+    summary: 'Complete your entire Day 1 session right inside HanziPath: 4 tones audio, built-in Pinyin Chart, first 10 words, and a quick practice check.',
+    guide: `### Today's 30-Minute Beginner Plan
+- [ ] **Min 0–5 (Audio Check & Quick Intro)**: Tap any card in the **5 Tones Audio Bar** below to make sure you can hear Mandarin clearly, then click **Read** on the **Tone Sandhi & Pinyin Traps Handbook** below for a quick overview.
+- [ ] **Min 5–12 (The 4 Tones + Neutral)**: Tap each button in the **5 Tones Audio Bar** below (\`mā / má / mǎ / mà / ma\`) and mimic the pitch aloud. Tip: in real speech, the 3rd tone stays **low and relaxed** most of the time!
+- [ ] **Min 12–20 (Built-In Pinyin Sound Chart)**: Click **Open Pinyin Chart** below and listen to Sound Traps 1–3: \`j / q / x\` (smile, tongue behind bottom teeth), \`zh / ch / sh / r\` (tongue curled back), \`z / c / s\` (flat behind top teeth), and \`ü\` ("ee" tongue + "oo" lips).
+- [ ] **Min 20–27 (First 10 Words Audio)**: Tap the speaker icon and **0.6x** (slow) on all 10 **Lesson Vocabulary Cards** below and repeat each word 3 times aloud: 你好, 谢谢, 请问, 咖啡, 中国, 工作, 电脑, 手机, 北京, 再见.
+- [ ] **Min 27–30 (Quick Practice Check)**: Launch **Typing & Voice** (works in Pinyin mode with no Chinese keyboard needed!) or jot down the words you liked best in **Your Lesson Notes** below.`,
     userNotes: '',
     materialIds: ['mat-guide-tones', 'mat-guide-radicals'],
   },
@@ -971,58 +971,58 @@ export const TONE_PAIR_MATRIX: TonePairCell[][] = [
 export const WEEKLY_SCHEDULES: Record<string, WeeklyScheduleStage> = {
   'stage-a': {
     id: 'stage-a',
-    label: 'Stage A · Phase 0 (Weeks 1–4)',
-    subtitle: 'Sound & Script Foundation — 100% Built-In · 30 min/day',
+    label: 'Phase 0 · Weeks 1–4',
+    subtitle: 'Sounds, Tones & First Words · 30 min/day',
     days: [
-      { day: 'Monday', blocks: ['0–10m: Built-in Pinyin Chart (j/q/x & zh/ch/sh/r)', '10–22m: 20 Tone-Pair Matrix aloud', '22–30m: Character Explorer (6 radicals)'] },
+      { day: 'Monday', blocks: ['0–10m: Pinyin Chart (j/q/x & zh/ch/sh/r)', '10–22m: 20 Tone-Pair Matrix aloud', '22–30m: Character Explorer (6 radicals)'] },
       { day: 'Tuesday', blocks: ['0–10m: Blind Ear & Tone Quiz (15 rounds)', '10–22m: Phase 0 Lesson guide & audio vocab', '22–30m: Typing Drill (first 8 words)'] },
       { day: 'Wednesday', blocks: ['0–10m: Pinyin Sound Traps (z/c/s & ü)', '10–22m: Tone-Pair Matrix slow + normal', '22–30m: Character Anatomy breakdowns'] },
-      { day: 'Thursday', blocks: ['0–10m: Blind Ear Quiz (Pinyin contrasts)', '10–22m: Built-In Story 第一杯咖啡 (with audio)', '22–30m: Flashcards (Pinyin OFF)'] },
+      { day: 'Thursday', blocks: ['0–10m: Blind Ear Quiz (Pinyin contrasts)', '10–22m: Graded Story: 第一杯咖啡 (First Coffee)', '22–30m: Flashcards review'] },
       { day: 'Friday', blocks: ['0–10m: Tone Sandhi Handbook review (不, 一, 3+3)', '10–22m: Voice Shadowing Recorder (compare tones)', '22–30m: Add 3 personal words to Vocab Bank'] },
-      { day: 'Saturday', blocks: ['0–10m: Re-drill hardest Pinyin sounds', '10–20m: Reread 第一杯咖啡 with Pinyin hidden', '20–30m: Flashcards SRS + Typing check'] },
-      { day: 'Sunday', blocks: ['0–30m: Light review of saved notes & Phase 0 exit checklist'] },
+      { day: 'Saturday', blocks: ['0–10m: Re-drill hardest Pinyin sounds', '10–20m: Reread 第一杯咖啡 (First Coffee) without Pinyin', '20–30m: Flashcards + Typing check'] },
+      { day: 'Sunday', blocks: ['0–30m: Light review of saved notes & Phase 0 checklist'] },
     ],
   },
   'stage-b': {
     id: 'stage-b',
-    label: 'Stage B · Phases 1–2 (Months 2–18)',
-    subtitle: 'Everyday Conversation & Travel — 100% Built-In · 30 min/day',
+    label: 'Phases 1–2 · Months 2–18',
+    subtitle: 'Everyday Conversation & Travel · 30 min/day',
     days: [
-      { day: 'Monday', blocks: ['0–8m: Vocab Flashcards (max 5 new words)', '8–20m: Built-In Grammar unit + audio examples', '20–30m: Graded Story (Pinyin ON → OFF)'] },
+      { day: 'Monday', blocks: ['0–8m: Vocab Flashcards (max 5 new words)', '8–20m: Grammar unit + audio examples', '20–30m: Graded Story (Pinyin ON → OFF)'] },
       { day: 'Tuesday', blocks: ['0–8m: Vocab Flashcards', '8–20m: Shadow Travel/Office story in Voice Studio', '20–30m: Character Explorer (5 new chars)'] },
       { day: 'Wednesday', blocks: ['0–8m: Vocab Flashcards', '8–20m: Active Phase Lesson + Handbook', '20–30m: Pinyin Typing Drills'] },
       { day: 'Thursday', blocks: ['0–8m: Vocab Flashcards', '8–20m: Reread story with Pinyin & English hidden', '20–30m: Write 4 original sentences in Lesson Notes'] },
       { day: 'Friday', blocks: ['0–8m: Vocab Flashcards', '8–20m: Travel/Work scenario roleplay in Voice Recorder', '20–30m: Pass Story Comprehension Quiz'] },
       { day: 'Saturday', blocks: ['0–15m: Review all week’s Vocab & Ear Trainer', '15–30m: Record a 2-min solo Mandarin summary & self-review'] },
-      { day: 'Sunday', blocks: ['0–10m: Flashcards review only (0 new)', '10–30m: Organize personal notes & uploaded materials in Vault'] },
+      { day: 'Sunday', blocks: ['0–10m: Flashcards review only (0 new)', '10–30m: Organize personal notes & files in Study Vault'] },
     ],
   },
   'stage-c': {
     id: 'stage-c',
-    label: 'Stage C · Phase 3 (Year 2–3.5)',
-    subtitle: 'Workplace & Tech Bridge — 100% Built-In · 30 min/day',
+    label: 'Phase 3 · Year 2–3.5',
+    subtitle: 'Workplace & Tech Bridge · 30 min/day',
     days: [
-      { day: 'Monday', blocks: ['0–7m: Work/Tech Flashcards', '7–20m: Built-In Feishu Product Sync Story', '20–30m: Workplace Phrasebook & Typing Drills'] },
+      { day: 'Monday', blocks: ['0–7m: Work/Tech Flashcards', '7–20m: Workplace Chat Story (Pre-Launch Sync)', '20–30m: Workplace Phrasebook & Typing Drills'] },
       { day: 'Tuesday', blocks: ['0–7m: Flashcards', '7–20m: Grammar Handbook (就 vs 才 & Polite Cushioning)', '20–30m: Voice Shadowing (workplace lines)'] },
       { day: 'Wednesday', blocks: ['0–7m: Flashcards', '7–20m: Tech & AI Glossary Study + Audio', '20–30m: Draft 1 realistic work status update in Notes'] },
       { day: 'Thursday', blocks: ['0–7m: Flashcards', '7–20m: Reread Phase 3 dialogue with Pinyin hidden', '20–30m: Add 5 real vocabulary terms from your job'] },
-      { day: 'Friday', blocks: ['0–7m: Flashcards', '7–20m: Record a 2-min standup update in Mandarin', '20–30m: Review & polish phrasing in Vault Notes'] },
+      { day: 'Friday', blocks: ['0–7m: Flashcards', '7–20m: Record a 2-min standup update in Mandarin', '20–30m: Review & polish phrasing in Study Vault'] },
       { day: 'Saturday', blocks: ['0–30m: Deep Practice — combine Travel + Workplace scenarios aloud & in writing'] },
-      { day: 'Sunday', blocks: ['0–10m: Flashcards review only', '10–30m: Review Phase 3 milestones & upload any custom study docs to Vault'] },
+      { day: 'Sunday', blocks: ['0–10m: Flashcards review only', '10–30m: Review Phase 3 checklist & upload custom docs to Study Vault'] },
     ],
   },
   'stage-d': {
     id: 'stage-d',
-    label: 'Stage D · Phases 4–6 (Year 3.5+)',
-    subtitle: 'Business, Tech & Executive Fluency — 100% Built-In · 30 min/day',
+    label: 'Phases 4–6 · Year 3.5+',
+    subtitle: 'Business, Tech & Executive Fluency · 30 min/day',
     days: [
-      { day: 'Monday', blocks: ['0–6m: Chengyu & Formal Flashcards', '6–20m: Read Built-In AI Essay / Executive Memo (no Pinyin)', '20–30m: Write a 150-char Mandarin takeaway in Vault'] },
+      { day: 'Monday', blocks: ['0–6m: Idioms (Chengyu) & Formal Flashcards', '6–20m: Read AI Essay / Executive Memo (no Pinyin)', '20–30m: Write a 150-char Mandarin takeaway in Vault'] },
       { day: 'Tuesday', blocks: ['0–6m: Flashcards', '6–20m: Spoken → Formal Register Shift drill', '20–30m: Voice Shadowing for authoritative cadence'] },
       { day: 'Wednesday', blocks: ['0–6m: Flashcards', '6–20m: Near-Synonym Precision & Classical Particles study', '20–30m: Draft a formal memo or technical summary'] },
       { day: 'Thursday', blocks: ['0–6m: Flashcards', '6–20m: Classical Executive Rhetoric Reader', '20–30m: Record a 3-min structured presentation'] },
       { day: 'Friday', blocks: ['0–6m: Flashcards', '6–20m: Review your uploaded industry docs/PDFs in Vault', '20–30m: Mine 5 advanced phrases into Vocab Bank'] },
       { day: 'Saturday', blocks: ['0–30m: Long-form Mandarin writing + audio self-critique'] },
-      { day: 'Sunday', blocks: ['0–10m: Flashcards review only', '10–30m: Review milestones & sync personal study vault'] },
+      { day: 'Sunday', blocks: ['0–10m: Flashcards review only', '10–30m: Review checklist & organize your Study Vault'] },
     ],
   },
 };

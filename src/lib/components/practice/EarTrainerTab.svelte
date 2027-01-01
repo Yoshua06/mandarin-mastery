@@ -49,13 +49,13 @@
 	let choices = $derived.by(() => {
 		if (earMode === 'single_tones') {
 			return [
-				{ val: '1', text: '1st Tone (55 · Flat)' },
-				{ val: '2', text: '2nd Tone (35 · Rising)' },
-				{ val: '3', text: '3rd Tone (21 · Low)' },
-				{ val: '4', text: '4th Tone (51 · Falling)' }
+				{ val: '1', text: '1st Tone', sub: 'ˉ High & flat' },
+				{ val: '2', text: '2nd Tone', sub: 'ˊ Rising' },
+				{ val: '3', text: '3rd Tone', sub: 'ˇ Low & soft' },
+				{ val: '4', text: '4th Tone', sub: 'ˋ Sharp drop' }
 			];
 		}
-		return (currentItem?.choices || []).map((c) => ({ val: c, text: c }));
+		return (currentItem?.choices || []).map((c) => ({ val: c, text: c, sub: '' }));
 	});
 
 	let acc = $derived(stats.total > 0 ? Math.round((stats.correct / stats.total) * 100) : 0);
@@ -211,7 +211,13 @@
 					disabled={answered !== null}
 					onclick={() => answerQuestion(c.val)}
 				>
-					{idx + 1}. {c.text}
+					<span class="quiz-choice-main">
+						<span class="quiz-key-badge">{idx + 1}</span>
+						<span>{c.text}</span>
+					</span>
+					{#if c.sub}
+						<span class="quiz-choice-sub">{c.sub}</span>
+					{/if}
 				</button>
 			{/each}
 		</div>
@@ -229,11 +235,10 @@
 <div class="card">
 	<div class="card-header-row" style="margin-bottom:12px;align-items:center;">
 		<div class="card-header-copy">
-			<h2 class="card-title">Interactive 20 Tone-Pair Matrix</h2>
+			<h2 class="card-title">20 Tone-Pair Matrix</h2>
 			<p class="card-desc">
-				Click any cell to drill 2-syllable rhythm ({isSpeechSupported()
-					? 'zh-CN Web Speech ready'
-					: 'speech unavailable'}).
+				Most Mandarin words are 2 syllables. Tap any cell to hear how two tones flow together
+				{#if !isSpeechSupported()}(audio unavailable in this browser){/if}.
 			</p>
 		</div>
 		<button

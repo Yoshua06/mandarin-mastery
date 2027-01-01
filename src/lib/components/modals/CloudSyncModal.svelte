@@ -15,8 +15,7 @@
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
 		submitting = true;
-		feedback =
-			authMode === 'signin' ? 'Signing in...' : 'Creating your private Supabase account...';
+		feedback = authMode === 'signin' ? 'Signing in…' : 'Creating your account…';
 
 		try {
 			if (authMode === 'signup') {
@@ -33,7 +32,7 @@
 				ui.closeModal();
 			}
 		} catch (err) {
-			const msg = err instanceof Error ? err.message : 'Authentication failed.';
+			const msg = err instanceof Error ? err.message : 'Sign-in failed.';
 			feedback = msg;
 			ui.showToast(msg, 'error');
 		} finally {
@@ -46,7 +45,7 @@
 		try {
 			await workspace.signOut();
 			ui.closeModal();
-			ui.showToast('Signed out. Local copy remains in browser storage.');
+			ui.showToast('Signed out. Your local study progress is still saved on this device.');
 		} finally {
 			submitting = false;
 		}
@@ -55,7 +54,7 @@
 
 {#if workspace.authUser}
 	<div class="modal-head">
-		<h3>Supabase Realtime Cloud Sync</h3>
+		<h3>Cloud Backup &amp; Sync</h3>
 		<button
 			type="button"
 			class="icon-btn"
@@ -67,20 +66,24 @@
 	</div>
 
 	<div class="callout" style="margin-bottom:14px;">
-		<strong>Connected as:</strong>
+		<strong>Signed in as:</strong>
 		{workspace.authUser.email || workspace.authUser.id}<br />
-		<strong>Project:</strong> <code>{PUBLIC_SUPABASE_URL}</code><br />
-		<strong>Sync Engine:</strong> Single-roundtrip Postgres RPC delta sync + coalesced mutation batching +
-		zero-refetch Realtime ({workspace.realtimeConnected ? 'Connected' : 'Connecting...'}).<br />
 		<strong>Status:</strong>
 		{#if workspace.pendingOpsCount > 0}
-			{workspace.pendingOpsCount} pending change{workspace.pendingOpsCount === 1 ? '' : 's'} in outbox
-		{:else if workspace.lastSyncMs !== null}
-			Synced in {workspace.lastSyncMs}ms
+			{workspace.pendingOpsCount} change{workspace.pendingOpsCount === 1 ? '' : 's'} waiting to sync
 		{:else}
-			Up to date
+			All lessons, flashcards, notes, and study logs are backed up.
 		{/if}
-		· Strict Row Level Security (RLS) isolates all rows &amp; uploaded files privately.
+		<details class="help-details" style="margin-top:8px;">
+			<summary>Sync details</summary>
+			<p style="margin:6px 0 0;font-size:12px;">
+				Live sync: {workspace.realtimeConnected ? 'Connected' : 'Connecting…'}
+				{#if workspace.lastSyncMs !== null}
+					· Last sync: {workspace.lastSyncMs}ms
+				{/if}
+				· Private server: <code>{PUBLIC_SUPABASE_URL}</code>
+			</p>
+		</details>
 	</div>
 
 	<div class="modal-footer" style="justify-content:space-between;">
@@ -99,7 +102,7 @@
 				disabled={workspace.syncStatus === 'syncing'}
 				onclick={() => void workspace.pullDeltaFromCloud({ full: false })}
 			>
-				Delta Pull ↓
+				Refresh from Cloud
 			</button>
 			<button
 				type="button"
@@ -110,13 +113,13 @@
 						? void workspace.flushOutboxNow()
 						: void workspace.pushFullWorkspaceNow()}
 			>
-				{workspace.pendingOpsCount > 0 ? `Flush (${workspace.pendingOpsCount}) ↑` : 'Full Sync ↑'}
+				{workspace.pendingOpsCount > 0 ? `Save (${workspace.pendingOpsCount}) Now` : 'Sync Now'}
 			</button>
 		</div>
 	</div>
 {:else}
 	<div class="modal-head">
-		<h3>Supabase Realtime Cloud Sync</h3>
+		<h3>Save &amp; Sync Across Devices</h3>
 		<button
 			type="button"
 			class="icon-btn"
@@ -128,9 +131,9 @@
 	</div>
 
 	<div class="callout" style="margin-bottom:14px;">
-		<strong>Real-time Postgres database + Private File Storage (25 MB/file).</strong><br />
-		Create a personal account or sign in to sync your lessons, study streak, vocabulary SRS, notes, and
-		uploaded files live across devices via cookie-backed SSR auth &amp; delta RPC sync.
+		<strong>Optional — HanziPath works right away without an account.</strong><br />
+		Sign in or create a free private account if you want to back up your lessons, streak, vocabulary,
+		notes, and uploaded files (up to 25 MB each) across your phone, tablet, and computer.
 	</div>
 
 	<div class="subtabs" style="margin-bottom:14px;">
@@ -152,7 +155,7 @@
 				feedback = '';
 			}}
 		>
-			Create Account
+			Create Free Account
 		</button>
 	</div>
 
@@ -176,7 +179,7 @@
 				id="auth-password"
 				bind:value={password}
 				minlength={6}
-				placeholder="••••••••"
+				placeholder="At least 6 characters"
 				required
 			/>
 		</div>
@@ -185,7 +188,7 @@
 		{/if}
 		<div class="modal-footer">
 			<button type="button" class="btn" onclick={() => ui.closeModal()}>
-				Continue Local Only
+				Keep Studying Without Account
 			</button>
 			<button type="submit" class="btn btn-primary" disabled={submitting}>
 				{authMode === 'signin' ? 'Sign In & Sync' : 'Create Account'}

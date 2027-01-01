@@ -11,6 +11,7 @@
 	} from '#lib/utils/speech';
 	import { tagBadgeClass, uid } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+	import Term from '#lib/components/Term.svelte';
 
 	const workspace = getWorkspace();
 	const ui = getUi();
@@ -57,8 +58,15 @@
 		stopStoryPlayback();
 	});
 
-	let story = $derived(
-		GRADED_STORIES.find((s) => s.id === selectedStoryId) || GRADED_STORIES[0]
+	let storyIdx = $derived(
+		Math.max(
+			0,
+			GRADED_STORIES.findIndex((s) => s.id === selectedStoryId)
+		)
+	);
+	let story = $derived(GRADED_STORIES[storyIdx] || GRADED_STORIES[0]);
+	let nextStory = $derived(
+		storyIdx < GRADED_STORIES.length - 1 ? GRADED_STORIES[storyIdx + 1] : null
 	);
 	let savedVocabHanzi = $derived(new Set(workspace.state.vocab.map((v) => v.hanzi)));
 	let storyVocabItems = $derived(
@@ -175,10 +183,10 @@
 
 <div class="page-header">
 	<div class="page-header-copy">
-		<h1 class="page-title">Built-In Graded Stories &amp; Grammar</h1>
+		<h1 class="page-title">Graded Stories &amp; Grammar</h1>
 		<p class="page-subtitle">
-			Original Simplified Mandarin readers, travel dialogues, workplace chats, AI essays, and A1–C2
-			grammar — all with native audio.
+			Level-matched <Term id="graded-story">graded stories</Term>, real-life dialogues, and
+			<Term id="cefr">A1–C2</Term> grammar explanations — every line has built-in audio.
 		</p>
 	</div>
 </div>
@@ -250,7 +258,7 @@
 
 		<div class="card">
 			<div
-				style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--border);margin-bottom:16px;"
+				style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--border);margin-bottom:14px;"
 			>
 				<div style="flex:1 1 280px;min-width:0;">
 					<div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap;">
@@ -305,6 +313,11 @@
 						English: {showEnglish ? 'ON' : 'OFF'}
 					</button>
 				</div>
+			</div>
+
+			<div class="callout" style="margin-bottom:14px;">
+				<strong>How to study this story:</strong> Listen once with Pinyin &amp; English ON, then
+				toggle <strong>Pinyin OFF</strong> on your second read to practice reading real characters.
 			</div>
 
 			<div>
@@ -431,6 +444,21 @@
 					</div>
 				{/each}
 			</div>
+
+			{#if nextStory}
+				<div
+					style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;"
+				>
+					<button
+						type="button"
+						class="btn btn-primary btn-sm"
+						onclick={() => nextStory && selectStory(nextStory.id)}
+					>
+						Next Story: <span lang="zh-CN">{nextStory.title}</span> ({nextStory.titleEn})
+						<Icon name="arrowRight" size={13} />
+					</button>
+				</div>
+			{/if}
 		</div>
 	</div>
 {:else}

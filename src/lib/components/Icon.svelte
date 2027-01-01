@@ -27,7 +27,10 @@
 		| 'clock'
 		| 'folder'
 		| 'calendar'
-		| 'languages';
+		| 'languages'
+		| 'compass'
+		| 'help'
+		| 'info';
 
 	interface Props {
 		name: IconName;
@@ -147,5 +150,16 @@
 		<path d="M7 2h1" />
 		<path d="M22 22l-5-10-5 10" />
 		<path d="M14 18h6" />
+	{:else if name === 'compass'}
+		<circle cx="12" cy="12" r="10" />
+		<polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
+	{:else if name === 'help'}
+		<circle cx="12" cy="12" r="10" />
+		<path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+		<line x1="12" y1="17" x2="12.01" y2="17" />
+	{:else if name === 'info'}
+		<circle cx="12" cy="12" r="10" />
+		<line x1="12" y1="16" x2="12" y2="12" />
+		<line x1="12" y1="8" x2="12.01" y2="8" />
 	{/if}
 </svg>

@@ -6,6 +6,7 @@
 	import { stopMandarinSpeech } from '#lib/utils/speech';
 	import { buildVocabAnkiCsv, todayIso } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+	import Term from '#lib/components/Term.svelte';
 	import PinyinChartTab from '#lib/components/practice/PinyinChartTab.svelte';
 	import EarTrainerTab from '#lib/components/practice/EarTrainerTab.svelte';
 	import CharacterExplorerTab from '#lib/components/practice/CharacterExplorerTab.svelte';
@@ -55,22 +56,23 @@
 
 <div class="page-header">
 	<div class="page-header-copy">
-		<h1 class="page-title">Built-In Practice Studio</h1>
+		<h1 class="page-title">Practice Studio</h1>
 		<p class="page-subtitle">
-			Pinyin Chart, Blind Ear Trainer, Character Anatomy, Vocab Bank, Flashcards SRS, Typing Drills
-			&amp; Voice Shadowing.
+			Train your ear, pronunciation, <Term id="pinyin">Pinyin</Term>,
+			<Term id="hanzi">characters</Term>, <Term id="srs">flashcards</Term>, typing, and
+			<Term id="shadowing">voice shadowing</Term>.
 		</p>
 	</div>
 	<div class="header-actions">
 		<button
 			type="button"
-			class="btn btn-primary"
+			class="btn"
 			id="add-vocab-btn"
 			onclick={() => ui.openModal({ kind: 'vocabForm' })}
 		>
 			<Icon name="plus" size={14} /> Add Word
 		</button>
-		<button type="button" class="btn" id="export-anki-btn" onclick={exportAnkiCsv}>
+		<button type="button" class="btn btn-ghost" id="export-anki-btn" onclick={exportAnkiCsv}>
 			Export CSV
 		</button>
 	</div>
