@@ -29,6 +29,7 @@ import {
 	saveSyncCursor
 } from '#lib/sync/indexeddb';
 import {
+	buildChangedRowOps,
 	buildFullWorkspaceSeedOps,
 	buildWorkspaceReplacementOps,
 	lessonToOp,
@@ -46,6 +47,12 @@ import {
 	type RealtimeRowChange
 } from '#lib/sync/outbox';
 import {
+	flushIsolatingRejects,
+	mergeGuestProgress,
+	replayPendingOps
+} from '#lib/sync/reconcile';
+import { getBrowserSupabase } from '#lib/sync/browser-client';
+import {
 	deleteFileFromSupabaseStorage,
 	fetchWorkspaceSnapshotApi,
 	flushMutationsApi,
@@ -54,7 +61,6 @@ import {
 	uploadFileToSupabaseStorage
 } from '#lib/sync/engine';
 import {
-	computeNextReviewIso,
 	formatBytes,
 	hydrateSeedMetadata,
 	migrateStateIfNeeded,
@@ -62,6 +68,13 @@ import {
 	todayIso,
 	uid
 } from '#lib/utils/state-utils';
+import {
+	buildReviewQueue,
+	isNewCard,
+	NEW_CARDS_PER_DAY,
+	scheduleReview,
+	type SrsRating
+} from '#lib/utils/srs';
 import { toggleMarkdownCheckbox } from '#lib/utils/markdown';
 import type { AuthUserInfo } from '../../app';
 import type { UiStore } from './ui.svelte';
@@ -70,6 +83,18 @@ import type { FocusTimerStore } from './timer.svelte';
 const DEBOUNCE_FLUSH_MS = 600;
 const BASE_RETRY_MS = 1500;
 const MAX_RETRY_MS = 20000;
+const FLUSH_LOG_TTL_MS = 60_000;
+const NEW_CARD_LOG_KEY = 'hanzipath_new_cards';
+
+/** Messages exchanged between open tabs of the same browser. */
+type TabMessage =
+	| { type: 'ops'; ops: SyncMutationOp[] }
+	| { type: 'pending'; tab: string; ops: SyncMutationOp[] }
+	| { type: 'auth' };
+
+function isRejectedPayload(err: unknown): boolean {
+	return err instanceof SyncHttpError && [400, 403, 413].includes(err.status);
+}
 
 function applyThemeToDom(theme: ThemeMode): void {
 	if (typeof document === 'undefined') return;
@@ -92,6 +117,10 @@ export class WorkspaceStore {
 	isOnline = $state(true);
 	realtimeConnected = $state(false);
 	hydrated = $state(false);
+	/** True once this device has synced with an account, even if the session has since ended. */
+	hasKnownAccount = $state(false);
+	/** Called when this or another tab signs in/out, or the session token changes. */
+	onAuthEvent: ((expiresAt: number | undefined) => void) | null = null;
 
 	// Derived convenience metrics
 	activePhase = $derived(
@@ -101,6 +130,30 @@ export class WorkspaceStore {
 	completedLessonsCount = $derived(
 		this.state.lessons.filter((l) => l.status === 'completed').length
 	);
+	/** Ticks every minute, so "today" and due cards stay correct in a tab left open overnight. */
+	clock = $state(Date.now());
+	today = $derived(todayIso(new Date(this.clock)));
+	private newCardLog = $state<{ date: string; seen: number; extra: number }>({
+		date: '',
+		seen: 0,
+		extra: 0
+	});
+	private clockTimer: ReturnType<typeof setInterval> | null = null;
+	newCardsRemaining = $derived.by(() => {
+		const { date, seen, extra } = this.newCardLog;
+		return date === this.today ? Math.max(0, NEW_CARDS_PER_DAY + extra - seen) : NEW_CARDS_PER_DAY;
+	});
+	reviewQueue = $derived(
+		buildReviewQueue(
+			this.state.vocab,
+			this.state.phases,
+			this.state.profile.activePhaseId,
+			this.newCardsRemaining,
+			this.clock
+		)
+	);
+	reviewCount = $derived(this.reviewQueue.due.length + this.reviewQueue.fresh.length);
+
 	masteredVocabCount = $derived(this.state.vocab.filter((v) => v.mastery >= 2).length);
 
 	private ui: UiStore;
@@ -114,7 +167,15 @@ export class WorkspaceStore {
 	private retryAttempt = 0;
 	private isFlushing = false;
 	private realtimeChannel: RealtimeChannel | null = null;
-	private suppressEchoUntil = 0;
+	/** Server commit time of our last write per row; realtime events at or before it are echoes. */
+	private flushedAt = new Map<string, number>();
+	private flushLog: Array<{ at: number; ops: SyncMutationOp[] }> = [];
+	/** Signed in, but guest progress on this device is not merged into the account yet. */
+	private guestMergePending = false;
+	private tabs: BroadcastChannel | null = null;
+	private readonly tabId = uid('tab');
+	private peerPending = new Map<string, SyncMutationOp[]>();
+	private authListenerReady = false;
 	private bootPromise: Promise<void> | null = null;
 	private activeUserIdBooted: string | null = null;
 	private authExpiredNotified = false;
@@ -124,8 +185,99 @@ export class WorkspaceStore {
 		this.focusTimer = focusTimer;
 	}
 
+	private updateNewCardLog(change: { seen?: number; extra?: number }): void {
+		const current =
+			this.newCardLog.date === this.today
+				? this.newCardLog
+				: { date: this.today, seen: 0, extra: 0 };
+		this.newCardLog = {
+			date: this.today,
+			seen: current.seen + (change.seen ?? 0),
+			extra: current.extra + (change.extra ?? 0)
+		};
+		try {
+			localStorage.setItem(NEW_CARD_LOG_KEY, JSON.stringify(this.newCardLog));
+		} catch {
+			// private browsing quota: the limit simply resets on reload
+		}
+	}
+
+	/** Lets a learner who wants more go past the daily new-word limit. */
+	allowMoreNewCards(count = NEW_CARDS_PER_DAY): void {
+		this.updateNewCardLog({ extra: count });
+	}
+
+	tickClock(): void {
+		this.clock = Date.now();
+	}
+
+	private startClock(): void {
+		if (this.clockTimer) return;
+		this.tickClock();
+		this.clockTimer = setInterval(() => this.tickClock(), 60_000);
+		try {
+			const saved = JSON.parse(localStorage.getItem(NEW_CARD_LOG_KEY) || 'null');
+			if (saved?.date) this.newCardLog = saved;
+		} catch {
+			// corrupt or blocked storage: start the day's count from zero
+		}
+	}
+
 	private updatePendingCount(): void {
 		this.pendingOpsCount = this.outbox.length + this.inFlightBatch.length;
+	}
+
+	private pendingOps(): SyncMutationOp[] {
+		return [...this.inFlightBatch, ...this.outbox];
+	}
+
+	/** Stores this tab's queue together with other tabs' queues, which share one IndexedDB slot. */
+	private async persistOutbox(): Promise<void> {
+		this.updatePendingCount();
+		const own = this.pendingOps();
+		this.broadcast({ type: 'pending', tab: this.tabId, ops: own });
+		const peers = [...this.peerPending.values()].flat();
+		await savePendingOutbox(coalesceMutationOps(peers, own)).catch(() => {});
+	}
+
+	private broadcast(message: TabMessage): void {
+		if (!this.tabs) return;
+		try {
+			// Plain JSON copy: Svelte state proxies cannot be structured-cloned
+			this.tabs.postMessage(JSON.parse(JSON.stringify(message)));
+		} catch {
+			// Another tab will catch up on its next load
+		}
+	}
+
+	private openTabChannel(): void {
+		if (this.tabs || typeof BroadcastChannel === 'undefined') return;
+		this.tabs = new BroadcastChannel('hanzipath');
+		this.tabs.onmessage = (event: MessageEvent<TabMessage>) => {
+			const msg = event.data;
+			if (msg.type === 'ops') {
+				this.state = replayPendingOps(this.state, msg.ops);
+				applyThemeToDom(this.state.profile.theme || 'light');
+			} else if (msg.type === 'pending') {
+				if (msg.ops.length > 0) this.peerPending.set(msg.tab, msg.ops);
+				else this.peerPending.delete(msg.tab);
+			} else if (msg.type === 'auth') {
+				this.onAuthEvent?.(undefined);
+			}
+		};
+	}
+
+	/** Loads the Supabase browser client (Realtime + Storage) the first time an account is used. */
+	private async ensureSupabase(): Promise<SupabaseClient<Database> | null> {
+		if (this.supabase) return this.supabase;
+		this.supabase = await getBrowserSupabase();
+		if (this.supabase && !this.authListenerReady) {
+			this.authListenerReady = true;
+			this.supabase.auth.onAuthStateChange((_event, session) => {
+				if (session?.expires_at !== this.authUser?.exp) this.onAuthEvent?.(session?.expires_at);
+			});
+		}
+		return this.supabase;
 	}
 
 	private clearSyncTimers(): void {
@@ -141,13 +293,7 @@ export class WorkspaceStore {
 
 	private hasPendingOpForEntity(entityKey: string | null): boolean {
 		if (!entityKey) return false;
-		for (const op of this.outbox) {
-			if (opEntityKey(op) === entityKey) return true;
-		}
-		for (const op of this.inFlightBatch) {
-			if (opEntityKey(op) === entityKey) return true;
-		}
-		return false;
+		return this.pendingOps().some((op) => opEntityKey(op) === entityKey);
 	}
 
 	getPhaseById(id: string): Phase | undefined {
@@ -183,14 +329,13 @@ export class WorkspaceStore {
 	 * reconciles with SSR/cloud snapshot via single-RPC delta sync, and opens zero-refetch Realtime.
 	 */
 	async initClient(
-		supabase: SupabaseClient<Database> | null,
 		user: AuthUserInfo | null,
 		ssrSnapshot: WorkspaceSnapshotResponse | null
 	): Promise<void> {
-		this.supabase = supabase;
 		if (typeof navigator !== 'undefined') {
 			this.isOnline = navigator.onLine;
 		}
+		this.startClock();
 
 		const targetKey = user?.id || '__local__';
 		if (this.bootPromise && this.activeUserIdBooted === targetKey) {
@@ -206,8 +351,12 @@ export class WorkspaceStore {
 					loadSyncCursor().catch(() => null),
 					loadLastAccountUserId().catch(() => null)
 				]);
+				this.openTabChannel();
 
 				const isSwitchingAccount = Boolean(user && lastAccountId && lastAccountId !== user.id);
+				const localState =
+					!isSwitchingAccount && savedLocal?.phases && savedLocal?.lessons ? savedLocal : null;
+				this.hasKnownAccount = Boolean(user || lastAccountId);
 
 				if (isSwitchingAccount) {
 					// Different authenticated account on a shared browser: isolate local cache & outbox
@@ -225,55 +374,44 @@ export class WorkspaceStore {
 				}
 				this.updatePendingCount();
 
-				const hasOfflineEditsForUser =
-					Boolean(user && !isSwitchingAccount && this.outbox.length > 0 && savedLocal?.phases && savedLocal?.lessons);
-
-				if (hasOfflineEditsForUser && savedLocal) {
-					// Preserve un-flushed offline edits instead of overwriting them with stale SSR snapshot
-					const migrated = migrateStateIfNeeded(savedLocal);
-					hydrateSeedMetadata(savedLocal);
-					this.state = savedLocal;
-					if (migrated) await saveAppState(this.state);
-				} else if (user && ssrSnapshot && ssrSnapshot.exists) {
-					// SSR already fetched fresh snapshot in 1 RPC; apply and save locally
-					const baseForMerge = isSwitchingAccount || !savedLocal ? createInitialState() : savedLocal;
-					const merged = applyWorkspaceSnapshot(baseForMerge, ssrSnapshot);
-					if (merged) {
-						migrateStateIfNeeded(merged);
-						hydrateSeedMetadata(merged);
-						this.state = merged;
-						this.lastServerCursor = ssrSnapshot.server_time;
-						this.lastSyncedAt = ssrSnapshot.server_time;
-						await Promise.all([
-							saveAppState(this.state),
-							saveSyncCursor({ userId: user.id, lastServerTime: ssrSnapshot.server_time }),
-							saveLastAccountUserId(user.id)
-						]);
+				if (localState) {
+					const migrated = migrateStateIfNeeded(localState);
+					hydrateSeedMetadata(localState);
+					this.state = localState;
+					if (migrated && lastAccountId) {
+						// The account's copy may still be on the old curriculum: reconcile it in full.
+						this.lastServerCursor = null;
+						await saveSyncCursor(null).catch(() => {});
 					}
-				} else if (!isSwitchingAccount && savedLocal && savedLocal.phases && savedLocal.lessons) {
-					const migrated = migrateStateIfNeeded(savedLocal);
-					hydrateSeedMetadata(savedLocal);
-					this.state = savedLocal;
-					if (migrated) await saveAppState(this.state);
 				} else {
 					this.state = createInitialState();
+					if (!user && !savedLocal && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+						this.state.profile = { ...this.state.profile, theme: 'dark' };
+					}
+				}
+				this.guestMergePending = Boolean(user && !lastAccountId);
+
+				if (user && ssrSnapshot?.exists) {
+					await this.adoptSnapshot(user.id, ssrSnapshot, Date.now());
+				} else {
 					await saveAppState(this.state);
 				}
 
 				applyThemeToDom(this.state.profile.theme || 'light');
-				this.focusTimer.resetToSegment(-1, this.activePhase, this.state.profile.dailyGoalMin);
-				this.hydrated = true;
+				this.focusTimer.restoreOrReset(this.activePhase, this.state.profile.dailyGoalMin);
 
 				if (user) {
+					this.authUser = user;
+					this.hydrated = true;
 					await this.connectAuthenticatedUser(user, {
-						skipInitialPull: Boolean(ssrSnapshot?.exists) && !hasOfflineEditsForUser,
+						skipInitialPull: Boolean(ssrSnapshot?.exists),
 						showWelcome: false,
 						accountSwitched: isSwitchingAccount
 					});
 				} else {
 					this.authUser = null;
 					this.syncStatus = 'local';
-					await this.unsubscribeRealtime();
+					this.hydrated = true;
 				}
 			} catch (err) {
 				console.error('HanziPath client bootstrap error:', err);
@@ -288,12 +426,8 @@ export class WorkspaceStore {
 	 * Synchronizes auth state changes propagated by SvelteKit `invalidate('supabase:auth')`
 	 * (e.g. sign-in/sign-out in another browser tab or token expiration).
 	 */
-	async syncAuthFromLayout(
-		supabase: SupabaseClient<Database> | null,
-		user: AuthUserInfo | null
-	): Promise<void> {
+	async syncAuthFromLayout(user: AuthUserInfo | null): Promise<void> {
 		if (!this.hydrated) return;
-		this.supabase = supabase;
 
 		const prevId = this.authUser?.id ?? null;
 		const nextId = user?.id ?? null;
@@ -303,27 +437,18 @@ export class WorkspaceStore {
 			return;
 		}
 
-		if (!user) {
-			this.clearSyncTimers();
-			this.outbox = [];
-			this.inFlightBatch = [];
-			this.updatePendingCount();
-			await savePendingOutbox([]).catch(() => {});
-			await this.connectAuthenticatedUser(null);
-			return;
-		}
-
+		// On sign-out or expiry the queue is kept: it is replayed when the same account returns,
+		// and discarded by connectAuthenticatedUser if a different account signs in.
 		await this.connectAuthenticatedUser(user, { showWelcome: false });
 	}
 
 	handleOnlineChange(online: boolean): void {
 		this.isOnline = online;
 		if (online && this.authUser) {
-			if (this.outbox.length > 0) {
-				void this.flushOutboxNow().then(() => this.pullDeltaFromCloud({ silent: true }));
-			} else {
-				void this.pullDeltaFromCloud({ silent: true });
-			}
+			void this.pullDeltaFromCloud({ silent: true });
+		} else if (online && this.hasKnownAccount) {
+			// Started offline, so the session was never confirmed with the server
+			this.onAuthEvent?.(undefined);
 		} else if (!online && this.authUser) {
 			this.syncStatus = 'offline';
 		}
@@ -331,6 +456,7 @@ export class WorkspaceStore {
 
 	flushOnPageHide(): void {
 		if (!this.authUser || this.isFlushing || this.outbox.length === 0) return;
+		if (this.guestMergePending) return;
 		this.clearSyncTimers();
 
 		const batch = [...this.outbox];
@@ -341,17 +467,16 @@ export class WorkspaceStore {
 
 		// Keepalive fetch ensures small in-flight edits finish cleanly on tab close / backgrounding
 		void flushMutationsApi(batch, { keepalive: true })
-			.then(() => {
+			.then((result) => {
 				this.inFlightBatch = [];
-				this.updatePendingCount();
-				void savePendingOutbox(this.outbox).catch(() => {});
+				this.markFlushed(batch, result.server_time);
+				void this.persistOutbox();
 			})
 			.catch(() => {
 				// Restore failed ops under any newer edits accumulated if page resumed from bfcache
 				this.outbox = coalesceMutationOps(batch, this.outbox);
 				this.inFlightBatch = [];
-				this.updatePendingCount();
-				void savePendingOutbox(this.outbox).catch(() => {});
+				void this.persistOutbox();
 			})
 			.finally(() => {
 				this.isFlushing = false;
@@ -360,6 +485,10 @@ export class WorkspaceStore {
 
 	destroy(): void {
 		this.clearSyncTimers();
+		if (this.clockTimer) clearInterval(this.clockTimer);
+		this.clockTimer = null;
+		this.tabs?.close();
+		this.tabs = null;
 		void this.unsubscribeRealtime();
 	}
 
@@ -383,77 +512,48 @@ export class WorkspaceStore {
 		}
 
 		// Guard against cross-account data bleed when signing in as a different user on the same device
-		let switched = accountSwitched;
-		if (!switched) {
+		this.hasKnownAccount = true;
+		if (!accountSwitched) {
 			const prevAccountId = await loadLastAccountUserId().catch(() => null);
+			this.guestMergePending = !prevAccountId;
 			if (prevAccountId && prevAccountId !== user.id) {
-				switched = true;
 				this.outbox = [];
 				this.inFlightBatch = [];
-				this.updatePendingCount();
+				this.peerPending.clear();
 				this.lastServerCursor = null;
 				this.state = createInitialState();
 				await Promise.all([
 					saveAppState(this.state).catch(() => {}),
-					savePendingOutbox([]).catch(() => {}),
+					this.persistOutbox(),
 					saveSyncCursor(null).catch(() => {})
 				]);
 			}
 		}
-		await saveLastAccountUserId(user.id).catch(() => {});
-
-		// Flush any queued offline mutations before pulling so local edits are never overwritten
-		if (this.outbox.length > 0 && this.isOnline) {
-			await this.flushOutboxNow();
-		}
+		// The account is only recorded once its data has been reconciled, so an interrupted first
+		// sign-in still merges guest progress on the next attempt.
+		if (!this.guestMergePending) await saveLastAccountUserId(user.id).catch(() => {});
 
 		if (!skipInitialPull) {
-			this.syncStatus = 'syncing';
 			try {
-				const cursorToUse =
-					!switched && this.lastServerCursor && this.state.lessons.length > 0
-						? this.lastServerCursor
-						: null;
-				const { snapshot, durationMs } = await fetchWorkspaceSnapshotApi(cursorToUse);
-				this.lastSyncMs = durationMs;
-
-				if (snapshot.exists) {
-					const updated = applyWorkspaceSnapshot(this.state, snapshot);
-					if (updated) {
-						const migrated = migrateStateIfNeeded(updated);
-						hydrateSeedMetadata(updated);
-						this.state = updated;
-						applyThemeToDom(this.state.profile.theme || 'light');
-						await saveAppState(this.state);
-						if (migrated) {
-							await this.enqueueAndPersist(buildFullWorkspaceSeedOps(this.state));
-						}
-					}
-					this.lastServerCursor = snapshot.server_time;
-					this.lastSyncedAt = snapshot.server_time;
-					await saveSyncCursor({ userId: user.id, lastServerTime: snapshot.server_time });
-					this.syncStatus = 'synced';
-					if (showWelcome) {
-						this.ui.showToast('Signed in! Loaded your synced Mandarin workspace.', 'success');
-					}
-				} else {
-					// Brand new cloud account: push local workspace atomically in 1 RPC batch
-					const seedOps = buildFullWorkspaceSeedOps(this.state);
-					const res = await flushMutationsApi(seedOps);
-					this.lastServerCursor = res.server_time;
-					this.lastSyncedAt = res.server_time;
-					this.lastSyncMs = res.durationMs;
-					await saveSyncCursor({ userId: user.id, lastServerTime: res.server_time });
-					this.syncStatus = 'synced';
-					if (showWelcome) {
-						this.ui.showToast('Signed in! Synced your workspace to Supabase Realtime.', 'success');
-					}
+				const isNewAccount = await this.pullAndReconcile();
+				if (showWelcome) {
+					this.ui.showToast(
+						this.syncStatus !== 'synced'
+							? 'Signed in! Your progress will finish uploading in the background.'
+							: isNewAccount
+								? 'Signed in! Your progress is now backed up.'
+								: 'Signed in! Your synced workspace is ready.',
+						'success'
+					);
 				}
 			} catch (err) {
 				this.syncStatus = this.isOnline ? 'error' : 'offline';
 				const msg = err instanceof Error ? err.message : 'Sync error';
-				if (showWelcome) this.ui.showToast(`Supabase sync error: ${msg}`, 'error');
+				if (showWelcome) this.ui.showToast(`Signed in, but sync failed: ${msg}`, 'error');
+				this.scheduleRetry();
 			}
+		} else if (this.outbox.length > 0) {
+			await this.flushOutboxNow();
 		} else {
 			this.syncStatus = 'synced';
 		}
@@ -461,11 +561,94 @@ export class WorkspaceStore {
 		await this.startRealtimeSubscription(user.id);
 	}
 
+	/**
+	 * Pushes queued edits, pulls the account's changes, and folds them into local state.
+	 * Returns true when the account was empty and has been seeded from this device.
+	 */
+	private async pullAndReconcile({ full = false } = {}): Promise<boolean> {
+		const userId = this.authUser?.id;
+		if (!userId) return false;
+
+		if (this.outbox.length > 0 && !this.guestMergePending) await this.flushOutboxNow();
+
+		this.syncStatus = 'syncing';
+		const startedAt = Date.now();
+		const since = full || this.guestMergePending ? null : this.lastServerCursor;
+		const { snapshot, durationMs } = await fetchWorkspaceSnapshotApi(since);
+		if (this.authUser?.id !== userId) return false;
+		this.lastSyncMs = durationMs;
+
+		if (snapshot.exists) {
+			await this.adoptSnapshot(userId, snapshot, startedAt);
+		} else {
+			// Brand-new account: queue the whole workspace, so a failed upload is retried, not lost
+			this.outbox = coalesceMutationOps(buildFullWorkspaceSeedOps(this.state), this.outbox);
+			await this.persistOutbox();
+			this.guestMergePending = false;
+			await saveLastAccountUserId(userId).catch(() => {});
+		}
+
+		if (this.outbox.length > 0) await this.flushOutboxNow();
+		else if (!this.isFlushing) this.syncStatus = 'synced';
+		return !snapshot.exists;
+	}
+
+	/** Applies a server snapshot without dropping guest progress or edits the server lacks. */
+	private async adoptSnapshot(
+		userId: string,
+		snapshot: WorkspaceSnapshotResponse,
+		startedAt: number
+	): Promise<void> {
+		const server = applyWorkspaceSnapshot(this.state, snapshot);
+		if (!server) return;
+
+		let next: WorkspaceState = { ...server, vocab: [...server.vocab] };
+		const migrated = migrateStateIfNeeded(next);
+		hydrateSeedMetadata(next);
+		if (this.guestMergePending) next = mergeGuestProgress(this.state, next).state;
+
+		if (migrated || this.guestMergePending) {
+			this.outbox = coalesceMutationOps(buildChangedRowOps(server, next), this.outbox);
+		}
+
+		const recentlyFlushed = this.flushLog.filter((f) => f.at >= startedAt).flatMap((f) => f.ops);
+		this.state = replayPendingOps(next, [...recentlyFlushed, ...this.pendingOps()]);
+		applyThemeToDom(this.state.profile.theme || 'light');
+
+		this.lastServerCursor = snapshot.server_time;
+		this.lastSyncedAt = snapshot.server_time;
+		await Promise.all([saveAppState(this.state), this.persistOutbox()]);
+		await Promise.all([
+			saveSyncCursor({ userId, lastServerTime: snapshot.server_time }),
+			saveLastAccountUserId(userId)
+		]);
+		this.guestMergePending = false;
+	}
+
+	private markFlushed(ops: SyncMutationOp[], serverTime: string): void {
+		const stamp = Date.parse(serverTime);
+		for (const op of ops) this.flushedAt.set(opEntityKey(op), stamp);
+		const now = Date.now();
+		this.flushLog = this.flushLog.filter((f) => now - f.at < FLUSH_LOG_TTL_MS);
+		this.flushLog.push({ at: now, ops });
+	}
+
+	private scheduleRetry(): void {
+		if (!this.isOnline || this.retryTimer) return;
+		const delay = Math.min(MAX_RETRY_MS, BASE_RETRY_MS * Math.pow(2, this.retryAttempt));
+		this.retryAttempt = Math.min(this.retryAttempt + 1, 5);
+		this.retryTimer = setTimeout(() => {
+			this.retryTimer = null;
+			void this.flushOutboxNow();
+		}, delay);
+	}
+
 	private async startRealtimeSubscription(userId: string): Promise<void> {
 		await this.unsubscribeRealtime();
-		if (!this.supabase) return;
+		const supabase = await this.ensureSupabase();
+		if (!supabase || this.authUser?.id !== userId) return;
 
-		this.realtimeChannel = subscribeRealtimeDeltas(this.supabase, userId, {
+		this.realtimeChannel = subscribeRealtimeDeltas(supabase, userId, {
 			onRowChange: (change) => {
 				void this.handleRealtimeChange(change);
 			},
@@ -499,10 +682,12 @@ export class WorkspaceStore {
 
 	private async handleRealtimeChange(change: RealtimeRowChange): Promise<void> {
 		if (!this.authUser) return;
-		// Skip self-echo window right after our own RPC flush
-		if (Date.now() < this.suppressEchoUntil) return;
-
 		const entityKey = realtimeChangeEntityKey(change);
+		// Skip echoes of our own writes by commit time, so other devices' edits always get through
+		const ownWrite = entityKey ? this.flushedAt.get(entityKey) : undefined;
+		const rowTime = Date.parse(String(change.newRow?.updated_at ?? ''));
+		if (ownWrite !== undefined && rowTime <= ownWrite) return;
+
 		// Never overwrite rows that have unsynced local mutations queued or in-flight
 		if (this.hasPendingOpForEntity(entityKey)) return;
 
@@ -529,11 +714,15 @@ export class WorkspaceStore {
 			console.error('IndexedDB save failed:', err);
 		});
 
-		if (!this.authUser || ops.length === 0) return;
+		if (ops.length === 0) return;
+		this.broadcast({ type: 'ops', ops });
+
+		// Keep queueing after a session ends: the edits sync when the same account signs back in
+		if (!this.authUser && !this.hasKnownAccount) return;
 
 		this.outbox = coalesceMutationOps(this.outbox, ops);
-		this.updatePendingCount();
-		await savePendingOutbox([...this.inFlightBatch, ...this.outbox]).catch(() => {});
+		await this.persistOutbox();
+		if (!this.authUser) return;
 
 		if (!this.isOnline) {
 			this.syncStatus = 'offline';
@@ -549,7 +738,13 @@ export class WorkspaceStore {
 	}
 
 	async flushOutboxNow(): Promise<void> {
-		if (!this.authUser || this.isFlushing || this.outbox.length === 0) return;
+		if (!this.authUser || this.isFlushing) return;
+		if (this.guestMergePending) {
+			// Never write into an account before reading it: a partial row would look like a full copy
+			await this.pullDeltaFromCloud({ silent: true });
+			return;
+		}
+		if (this.outbox.length === 0) return;
 		if (!this.isOnline) {
 			this.syncStatus = 'offline';
 			return;
@@ -564,13 +759,25 @@ export class WorkspaceStore {
 		this.isFlushing = true;
 		this.syncStatus = 'syncing';
 		this.updatePendingCount();
-		this.suppressEchoUntil = Date.now() + 2200;
 
 		try {
-			const result = await flushMutationsApi(batchToSend);
+			const { lastResult: result, rejected } = await flushIsolatingRejects(
+				batchToSend,
+				flushMutationsApi,
+				isRejectedPayload
+			);
+			if (!result) return;
 			this.inFlightBatch = [];
-			this.updatePendingCount();
-			await savePendingOutbox(this.outbox).catch(() => {});
+			this.markFlushed(batchToSend, result.server_time);
+			await this.persistOutbox();
+
+			if (rejected.length > 0) {
+				console.error('Sync rejected these changes:', rejected);
+				this.ui.showToast(
+					`${rejected.length} change${rejected.length === 1 ? '' : 's'} could not be backed up. Everything else is synced.`,
+					'error'
+				);
+			}
 
 			// Update display timestamp only — never advance read watermark `lastServerCursor` from a write
 			this.lastSyncedAt = result.server_time;
@@ -590,8 +797,7 @@ export class WorkspaceStore {
 			// Merge failed in-flight ops back UNDER any newer local edits in `this.outbox`
 			this.outbox = coalesceMutationOps(batchToSend, this.outbox);
 			this.inFlightBatch = [];
-			this.updatePendingCount();
-			await savePendingOutbox(this.outbox).catch(() => {});
+			await this.persistOutbox();
 
 			const status = err instanceof SyncHttpError ? err.status : 0;
 			this.syncStatus = this.isOnline ? 'error' : 'offline';
@@ -604,25 +810,17 @@ export class WorkspaceStore {
 				return;
 			}
 
-			if (status === 400 || status === 403 || status === 413) {
+			if (isRejectedPayload(err)) {
 				const msg = err instanceof Error ? err.message : 'Invalid sync payload';
 				console.error('Non-retryable Supabase sync error:', status, msg);
 				this.ui.showToast(`Sync paused: ${msg}`, 'error');
 				return;
 			}
 
-			const delay = Math.min(MAX_RETRY_MS, BASE_RETRY_MS * Math.pow(2, this.retryAttempt));
-			this.retryAttempt = Math.min(this.retryAttempt + 1, 5);
-			console.error('Supabase batch sync failed; retrying in', delay, 'ms:', err);
-			if (this.isOnline) {
-				this.retryTimer = setTimeout(() => {
-					this.retryTimer = null;
-					void this.flushOutboxNow();
-				}, delay);
-			}
+			console.error('Batch sync failed; will retry:', err);
+			this.scheduleRetry();
 		} finally {
 			this.isFlushing = false;
-			this.suppressEchoUntil = Date.now() + 1800;
 		}
 	}
 
@@ -634,69 +832,27 @@ export class WorkspaceStore {
 			return;
 		}
 
-		if (this.outbox.length > 0) {
-			await this.flushOutboxNow();
-		}
-
-		this.syncStatus = 'syncing';
 		try {
-			const since = full ? null : this.lastServerCursor;
-			const { snapshot, durationMs } = await fetchWorkspaceSnapshotApi(since);
-			this.lastSyncMs = durationMs;
-
-			if (snapshot.exists) {
-				const updated = applyWorkspaceSnapshot(this.state, snapshot);
-				if (updated) {
-					this.state = updated;
-					applyThemeToDom(this.state.profile.theme || 'light');
-					await saveAppState(this.state);
-				}
-				this.lastServerCursor = snapshot.server_time;
-				this.lastSyncedAt = snapshot.server_time;
-				await saveSyncCursor({
-					userId: this.authUser.id,
-					lastServerTime: snapshot.server_time
-				});
-			}
-			this.syncStatus = 'synced';
-			if (!silent) {
-				this.ui.showToast(
-					snapshot.mode === 'delta'
-						? `Synced delta in ${durationMs}ms!`
-						: `Refreshed full workspace in ${durationMs}ms!`,
-					'success'
-				);
+			await this.pullAndReconcile({ full });
+			if (!silent && this.syncStatus === 'synced') {
+				this.ui.showToast('Up to date with the cloud.', 'success');
 			}
 		} catch (err) {
 			this.syncStatus = 'error';
 			const msg = err instanceof Error ? err.message : 'Sync failed';
 			if (!silent) this.ui.showToast(`Cloud refresh failed: ${msg}`, 'error');
+			if (this.guestMergePending) this.scheduleRetry();
 		}
 	}
 
 	async pushFullWorkspaceNow(): Promise<void> {
 		if (!this.authUser) return;
-		this.clearSyncTimers();
-		this.syncStatus = 'syncing';
-		try {
-			const ops = buildFullWorkspaceSeedOps(this.state);
-			this.suppressEchoUntil = Date.now() + 2500;
-			const res = await flushMutationsApi(ops);
-			this.outbox = [];
-			this.inFlightBatch = [];
-			this.updatePendingCount();
-			await savePendingOutbox([]);
-			this.lastSyncedAt = res.server_time;
-			this.lastSyncMs = res.durationMs;
-			this.syncStatus = 'synced';
-			this.ui.showToast(
-				`Synced ${res.applied} items in 1 atomic batch (${res.durationMs}ms)!`,
-				'success'
-			);
-		} catch (err) {
-			this.syncStatus = 'error';
-			const msg = err instanceof Error ? err.message : 'Sync failed';
-			this.ui.showToast(`Sync failed: ${msg}`, 'error');
+		// Goes through the outbox so edits made during the upload are not dropped
+		this.outbox = coalesceMutationOps(this.outbox, buildFullWorkspaceSeedOps(this.state));
+		await this.persistOutbox();
+		await this.flushOutboxNow();
+		if (this.syncStatus === 'synced') {
+			this.ui.showToast('Everything on this device is backed up.', 'success');
 		}
 	}
 
@@ -712,9 +868,7 @@ export class WorkspaceStore {
 		const body = await res.json().catch(() => ({}));
 		if (!res.ok) throw new Error(body?.error || 'Sign-in failed.');
 		if (body?.user) {
-			// Ensure browser Supabase client refreshes Realtime auth token from cookies
-			await this.supabase?.auth.getSession().catch(() => {});
-			await this.connectAuthenticatedUser(body.user, { showWelcome: true });
+			await this.completeSignIn(body.user);
 		}
 	}
 
@@ -732,23 +886,32 @@ export class WorkspaceStore {
 		if (!res.ok) throw new Error(body?.error || 'Account creation failed.');
 
 		if (body?.user && !body?.needsEmailConfirmation) {
-			await this.supabase?.auth.getSession().catch(() => {});
-			await this.connectAuthenticatedUser(body.user, { showWelcome: true });
+			await this.completeSignIn(body.user);
 			return { needsEmailConfirmation: false };
 		}
 		return { needsEmailConfirmation: true };
 	}
 
+	private async completeSignIn(user: AuthUserInfo): Promise<void> {
+		// Make the browser client pick up the new session cookies before Realtime connects
+		const supabase = await this.ensureSupabase();
+		await supabase?.auth.getSession().catch(() => {});
+		await this.connectAuthenticatedUser(user, { showWelcome: true });
+		this.broadcast({ type: 'auth' });
+		this.onAuthEvent?.(undefined);
+	}
+
 	async signOut(): Promise<void> {
+		this.clearSyncTimers();
+		// Last chance to upload queued edits; anything left stays queued for the next sign-in
+		await this.flushOutboxNow();
 		this.clearSyncTimers();
 		await this.unsubscribeRealtime();
 		await fetch('/api/auth/signout', { method: 'POST', credentials: 'same-origin' });
-		await this.supabase?.auth.signOut().catch(() => {});
-		this.outbox = [];
-		this.inFlightBatch = [];
-		this.updatePendingCount();
-		await savePendingOutbox([]).catch(() => {});
+		await this.supabase?.auth.signOut({ scope: 'local' }).catch(() => {});
 		await this.connectAuthenticatedUser(null);
+		this.broadcast({ type: 'auth' });
+		this.onAuthEvent?.(undefined);
 	}
 
 	// ---------- Granular Domain Mutations (Each Sends Only 1 Changed Row!) ----------
@@ -1017,16 +1180,12 @@ export class WorkspaceStore {
 		await this.enqueueAndPersist([vocabToOp(normalized)]);
 	}
 
-	async rateVocabCard(vocabId: string, mastery: number): Promise<void> {
+	async rateVocabCard(vocabId: string, rating: SrsRating): Promise<void> {
 		const target = this.state.vocab.find((v) => v.id === vocabId);
 		if (!target) return;
-		const clamped = Math.min(3, Math.max(0, Math.round(mastery)));
-		const updated: VocabItem = {
-			...target,
-			mastery: clamped,
-			nextReview: computeNextReviewIso(clamped)
-		};
-		await this.upsertVocab(updated);
+		if (isNewCard(target)) this.updateNewCardLog({ seen: 1 });
+		this.tickClock();
+		await this.upsertVocab({ ...target, ...scheduleReview(target, rating) });
 	}
 
 	async deleteVocab(vocabId: string): Promise<void> {
@@ -1071,7 +1230,11 @@ export class WorkspaceStore {
 		cloned.lessons = sortLessonsByCurriculum(cloned.lessons, cloned.phases);
 		this.state = cloned;
 		applyThemeToDom(this.state.profile.theme || 'light');
-		const ops = buildWorkspaceReplacementOps(prev, this.state);
+		// While signed out, only add to the account later: never queue deletions of rows unseen here
+		const ops =
+			!this.authUser && this.hasKnownAccount
+				? buildFullWorkspaceSeedOps(this.state)
+				: buildWorkspaceReplacementOps(prev, this.state);
 		await this.enqueueAndPersist(ops);
 	}
 
@@ -1094,6 +1257,7 @@ export class WorkspaceStore {
 		}
 
 		await clearAllStorage();
+		this.peerPending.clear();
 		this.state = createInitialState();
 		applyThemeToDom(this.state.profile.theme);
 		this.focusTimer.resetToSegment(-1, this.activePhase, this.state.profile.dailyGoalMin);
@@ -1103,11 +1267,12 @@ export class WorkspaceStore {
 			const ops = buildWorkspaceReplacementOps(prev, this.state);
 			await this.enqueueAndPersist(ops);
 		} else {
-			await saveAppState(this.state);
+			this.hasKnownAccount = false;
+			await this.enqueueAndPersist(buildWorkspaceReplacementOps(prev, this.state));
 		}
 	}
 
-	getSupabaseClient(): SupabaseClient<Database> | null {
-		return this.supabase;
+	async getSupabaseClient(): Promise<SupabaseClient<Database> | null> {
+		return this.authUser ? this.ensureSupabase() : null;
 	}
 }

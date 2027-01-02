@@ -1,8 +1,10 @@
 <script lang="ts">
+	import '@fontsource-variable/plus-jakarta-sans/wght.css';
 	import '#lib/styles/app.css';
 	import { invalidate } from '$app/navigation';
 	import { browser } from '$app/env';
-	import { onMount, untrack } from 'svelte';
+	import { page } from '$app/state';
+	import { onMount, tick, untrack } from 'svelte';
 	import { initAppContext } from '#lib/stores/context.svelte';
 	import { stopMandarinSpeech } from '#lib/utils/speech';
 	import Sidebar from '#lib/components/Sidebar.svelte';
@@ -14,7 +16,6 @@
 
 	let { data, children }: LayoutProps = $props();
 
-	const BASE_TITLE = 'HanziPath · 汉语之路 — Learn Mandarin Chinese from Zero';
 	const { workspace, focusTimer, ui } = initAppContext();
 
 	// Seed request-isolated SSR store synchronously so initial HTML reflects authenticated user state
@@ -23,13 +24,12 @@
 	}
 
 	onMount(() => {
-		void workspace.initClient(data.supabase, data.authUser, data.initialSnapshot);
-
-		const authSub = data.supabase?.auth.onAuthStateChange((_event, session) => {
-			if (session?.expires_at !== data.authUser?.exp) {
+		workspace.onAuthEvent = (expiresAt) => {
+			if (expiresAt === undefined || expiresAt !== data.authUser?.exp) {
 				void invalidate('supabase:auth');
 			}
-		});
+		};
+		void workspace.initClient(data.authUser, data.initialSnapshot);
 
 		const onOnline = () => workspace.handleOnlineChange(true);
 		const onOffline = () => workspace.handleOnlineChange(false);
@@ -40,6 +40,8 @@
 		const onVisibilityChange = () => {
 			if (document.visibilityState === 'hidden') {
 				workspace.flushOnPageHide();
+			} else {
+				workspace.tickClock();
 			}
 		};
 		const onKeyDown = (e: KeyboardEvent) => {
@@ -61,7 +63,7 @@
 		window.addEventListener('keydown', onKeyDown);
 
 		return () => {
-			authSub?.data.subscription.unsubscribe();
+			workspace.onAuthEvent = null;
 			window.removeEventListener('online', onOnline);
 			window.removeEventListener('offline', onOffline);
 			window.removeEventListener('pagehide', onPageHide);
@@ -73,14 +75,14 @@
 		};
 	});
 
-	// Keep client store synchronized if `invalidate('supabase:auth')` updates auth state from another tab
+	// Mirror server-confirmed session changes into the store. Only `data` is tracked: reacting to
+	// the store's own authUser would undo a sign-in before the refreshed session data arrives.
 	$effect(() => {
 		if (!browser) return;
 		const nextUser = data.authUser;
-		const sb = data.supabase;
-		if (workspace.hydrated) {
-			void workspace.syncAuthFromLayout(sb, nextUser);
-		}
+		untrack(() => {
+			if (workspace.hydrated) void workspace.syncAuthFromLayout(nextUser);
+		});
 	});
 
 	$effect(() => {
@@ -90,17 +92,13 @@
 
 	$effect(() => {
 		if (!browser) return;
-		document.title = focusTimer.running ? `${focusTimer.clockStr} · HanziPath` : BASE_TITLE;
+		void page.url.href;
+		const prefix = focusTimer.running ? `${focusTimer.clockStr} · ` : '';
+		void tick().then(() => {
+			document.title = prefix + document.title.replace(/^\d+:\d{2} · /, '');
+		});
 	});
 </script>
-
-<svelte:head>
-	<title>{BASE_TITLE}</title>
-	<meta
-		name="description"
-		content="Learn Mandarin Chinese from zero, step by step, in 30 minutes a day. Free self-paced course with audio for every word, tone training, graded stories, grammar, flashcards and a beginner-friendly Start Here guide."
-	/>
-</svelte:head>
 
 <a class="skip-link" href="#main-content">Skip to content</a>
 

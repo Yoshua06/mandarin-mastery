@@ -94,6 +94,10 @@ export interface VocabItem {
 	exampleEn: string;
 	mastery: number;
 	nextReview: string | null;
+	/** Current spaced-repetition interval in days (absent on words rated before v4). */
+	intervalDays?: number | null;
+	/** SM-2 ease factor, 1.3–3.0. */
+	ease?: number | null;
 	updatedAt?: string;
 }
 
@@ -193,6 +197,8 @@ export type SyncMutationOp =
 				example_en: string;
 				mastery: number;
 				next_review: string | null;
+				interval_days?: number | null;
+				ease?: number | null;
 			};
 	  }
 	| { op: 'delete_vocab'; id: string }

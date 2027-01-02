@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { getUi } from '#lib/stores/context.svelte';
+	import { onBackdropPress, trapFocus } from '#lib/utils/focus-trap';
 	import CloudSyncModal from './CloudSyncModal.svelte';
 	import LogSessionModal from './LogSessionModal.svelte';
 	import LessonFormModal from './LessonFormModal.svelte';
@@ -40,6 +41,8 @@
 				previouslyFocusedEl = document.activeElement as HTMLElement | null;
 			}
 			queueMicrotask(() => {
+				const heading = dialogEl?.querySelector('h1, h2, h3');
+				if (heading) heading.id = 'modal-title';
 				const autoTarget = dialogEl?.querySelector<HTMLElement>(
 					'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled)'
 				);
@@ -57,16 +60,15 @@
 		class="modal-overlay"
 		id="modal-overlay"
 		role="presentation"
-		onclick={(e) => {
-			if (e.target === e.currentTarget) ui.closeModal();
-		}}
+		{@attach onBackdropPress(() => ui.closeModal())}
 	>
 		<div
 			class="modal-dialog {sizeClass}"
 			id="modal-dialog"
 			role="dialog"
 			aria-modal="true"
-			aria-label="Dialog"
+			aria-labelledby="modal-title"
+			{@attach trapFocus}
 			tabindex="-1"
 			bind:this={dialogEl}
 		>

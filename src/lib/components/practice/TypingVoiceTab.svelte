@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { SHADOW_PROMPTS, TYPING_DRILLS } from '#lib/data/learning-content';
+	import { GRADED_STORIES, SHADOW_PROMPTS, TYPING_DRILLS } from '#lib/data/learning-content';
 	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import { speakMandarin } from '#lib/utils/speech';
 	import Icon from '#lib/components/Icon.svelte';
@@ -44,7 +44,11 @@
 
 	let safeTypingIdx = $derived(typingIndex % drills.length);
 	let drill = $derived(drills[safeTypingIdx]);
-	let shadow = $derived(SHADOW_PROMPTS[shadowIdx % SHADOW_PROMPTS.length]);
+	let shadowSource = $state('core');
+	let shadowPrompts = $derived(
+		GRADED_STORIES.find((s) => s.id === shadowSource)?.lines ?? SHADOW_PROMPTS
+	);
+	let shadow = $derived(shadowPrompts[shadowIdx % shadowPrompts.length]);
 
 	function normalizePinyin(raw: string): string {
 		return raw
@@ -315,10 +319,29 @@
 		<button
 			type="button"
 			class="btn btn-xs card-header-action"
-			onclick={() => (shadowIdx = (shadowIdx + 1) % SHADOW_PROMPTS.length)}
+			onclick={() => (shadowIdx = (shadowIdx + 1) % shadowPrompts.length)}
 		>
 			Next Sentence <Icon name="arrowRight" size={12} />
 		</button>
+	</div>
+
+	<div class="shadow-source">
+		<label for="shadow-source">Practise</label>
+		<select
+			class="select"
+			id="shadow-source"
+			value={shadowSource}
+			onchange={(e) => {
+				shadowSource = e.currentTarget.value;
+				shadowIdx = 0;
+			}}
+		>
+			<option value="core">Everyday sentences</option>
+			{#each GRADED_STORIES as s (s.id)}
+				<option value={s.id}>{s.title} · {s.titleEn}</option>
+			{/each}
+		</select>
+		<span>{(shadowIdx % shadowPrompts.length) + 1} / {shadowPrompts.length}</span>
 	</div>
 
 	<div style="background:var(--bg-subtle);border-radius:var(--radius-md);padding:16px;margin:14px 0;">

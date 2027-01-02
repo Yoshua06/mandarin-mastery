@@ -13,6 +13,7 @@
 		todayIso
 	} from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+	import PageMeta from '#lib/components/PageMeta.svelte';
 	import Term from '#lib/components/Term.svelte';
 
 	const workspace = getWorkspace();
@@ -22,7 +23,7 @@
 	const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 	let activePhase = $derived(workspace.activePhase);
-	let todayStr = $derived(todayIso());
+	let todayStr = $derived(workspace.today);
 	let goalMins = $derived(workspace.state.profile.dailyGoalMin || 30);
 
 	let minutesByDate = $derived.by(() => {
@@ -35,7 +36,7 @@
 
 	let todayMins = $derived(minutesByDate.get(todayStr) || 0);
 	let totalMins = $derived(getTotalStudyMinutes(workspace.state.studyLogs));
-	let streak = $derived(calculateStreak(workspace.state.studyLogs));
+	let streak = $derived(calculateStreak(workspace.state.studyLogs, new Date(workspace.clock)));
 
 	let sortedLessons = $derived(
 		sortLessonsByCurriculum(workspace.state.lessons, workspace.state.phases)
@@ -52,7 +53,7 @@
 	let stage = $derived(
 		WEEKLY_SCHEDULES[stageIdForPhase(activePhase.id)] || WEEKLY_SCHEDULES['stage-a']
 	);
-	let weekdayName = $derived(DAY_NAMES[new Date().getDay()]);
+	let weekdayName = $derived(DAY_NAMES[new Date(workspace.clock).getDay()]);
 	let todayPlan = $derived(stage.days.find((d) => d.day === weekdayName) || stage.days[0]);
 	let todayBlocks = $derived(
 		todayPlan.blocks.map((blk) => ({
@@ -69,8 +70,8 @@
 
 	let heatmapCols = $derived.by(() => {
 		const cols: Array<Array<{ iso: string; mins: number; lvl: string; isToday: boolean }>> = [];
-		const end = new Date();
-		const start = new Date();
+		const end = new Date(`${todayStr}T12:00:00`);
+		const start = new Date(end);
 		start.setDate(end.getDate() - 83);
 		const halfGoal = Math.round(goalMins * 0.5);
 		for (let w = 0; w < 12; w++) {
@@ -112,9 +113,10 @@
 	}
 </script>
 
-<svelte:head>
-	<title>HanziPath · 汉语之路 — Learn Mandarin Chinese from Zero</title>
-</svelte:head>
+<PageMeta
+	title="HanziPath · 汉语之路 — Learn Mandarin Chinese from Zero"
+	description="Learn Mandarin Chinese from zero, step by step, in 30 minutes a day. Free self-paced course with audio for every word, tone training, graded stories, grammar and spaced-repetition flashcards."
+/>
 
 <div class="page-header">
 	<div class="page-header-copy">
@@ -218,6 +220,12 @@
 						<Icon name="play" size={13} /> Start {goalMins}m Timer
 					{/if}
 				</button>
+				{#if workspace.hydrated && workspace.reviewCount > 0}
+					<a href="/practice?tab=flashcards" class="btn" id="dash-review-btn">
+						<Icon name="cards" size={14} /> Review {workspace.reviewCount}
+						{workspace.reviewCount === 1 ? 'word' : 'words'}
+					</a>
+				{/if}
 				<a href="/lessons" class="btn btn-ghost">All Lessons</a>
 			</div>
 		</div>

@@ -40,7 +40,7 @@
   --radius-lg: 16px;
   --sidebar-width: 274px;
 
-  --font-ui: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-ui: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   --font-hanzi: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Songti SC", "Microsoft YaHei", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
@@ -524,6 +524,7 @@ button, input, select, textarea {
   transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease, color 0.14s ease;
   white-space: nowrap;
   line-height: 1.25;
+  max-width: 100%;
 }
 
 .btn:hover:not(:disabled) {
@@ -2237,7 +2238,7 @@ button, input, select, textarea {
 
 .story-layout {
   display: grid;
-  grid-template-columns: 300px 1fr;
+  grid-template-columns: 300px minmax(0, 1fr);
   gap: 18px;
   align-items: start;
 }
@@ -2406,7 +2407,7 @@ button, input, select, textarea {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .story-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .story-list {
     display: none;
@@ -3227,3 +3228,50 @@ a.btn:hover {
   }
 }
 
+/* Flashcard ratings: answer label with the interval it leads to */
+.rating-btn {
+  flex: 1 1 0;
+  min-width: 68px;
+  min-height: 48px;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.rating-btn small {
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.empty-state .flashcard-actions {
+  margin-top: 16px;
+}
+
+/* Shortcut hints are noise on touch devices */
+@media (hover: none) {
+  .keyboard-hint {
+    display: none;
+  }
+}
+
+.shadow-source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+
+.shadow-source .select {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 780px) {
+  /* Long labels such as "Start: Day 1 …" wrap instead of running off the card */
+  .main-content .btn {
+    white-space: normal;
+    text-align: center;
+  }
+}

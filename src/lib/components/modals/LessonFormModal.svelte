@@ -93,7 +93,7 @@
 <form class="form-grid" onsubmit={handleSubmit}>
 	<div class="field">
 		<label for="les-title">Lesson Title</label>
-		<input type="text" class="input" id="les-title" bind:value={title} required />
+		<input type="text" class="input" id="les-title" maxlength={300} bind:value={title} required />
 	</div>
 	<div class="form-row-2">
 		<div class="field">
@@ -115,7 +115,7 @@
 	</div>
 	<div class="field">
 		<label for="les-summary">Short Summary</label>
-		<input type="text" class="input" id="les-summary" bind:value={summary} />
+		<input type="text" class="input" id="les-summary" maxlength={2000} bind:value={summary} />
 	</div>
 	<div class="field">
 		<label for="les-guide">Lesson Guide (Markdown)</label>

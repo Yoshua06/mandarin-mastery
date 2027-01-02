@@ -4,7 +4,6 @@
 	import type { WorkspaceState } from '#lib/types/domain';
 	import { downloadBlob } from '#lib/utils/download';
 	import { todayIso } from '#lib/utils/state-utils';
-	import { workspaceBackupSchema } from '#lib/utils/validation';
 	import Icon from '#lib/components/Icon.svelte';
 
 	const workspace = getWorkspace();
@@ -31,7 +30,7 @@
 
 	function handleExportJson() {
 		const payload = JSON.stringify(
-			{ schemaVersion: 3, exportedAt: new Date().toISOString(), state: workspace.state },
+			{ schemaVersion: 4, exportedAt: new Date().toISOString(), state: workspace.state },
 			null,
 			2
 		);
@@ -48,6 +47,7 @@
 		try {
 			const raw = JSON.parse(await file.text()) as { state?: unknown };
 			const candidate = raw && typeof raw === 'object' && 'state' in raw ? raw.state : raw;
+			const { workspaceBackupSchema } = await import('#lib/utils/validation');
 			const validated = workspaceBackupSchema.safeParse(candidate);
 			if (!validated.success) {
 				const issue = validated.error.issues[0];
@@ -55,9 +55,17 @@
 					issue ? `Invalid backup (${issue.path.join('.')}: ${issue.message})` : 'Invalid backup file.'
 				);
 			}
-			await workspace.importBackupState(validated.data as unknown as WorkspaceState);
-			ui.closeModal();
-			ui.showToast('Backup restored!', 'success');
+			const restored = validated.data as unknown as WorkspaceState;
+			ui.openConfirm({
+				title: 'Replace Your Current Progress?',
+				message: `Restoring "${file.name}" replaces everything here with the backup: ${restored.lessons.length} lessons, ${restored.vocab.length} words and ${restored.studyLogs.length} study logs. Newer progress not in the backup is lost.`,
+				confirmLabel: 'Restore Backup',
+				danger: true,
+				onConfirm: async () => {
+					await workspace.importBackupState(restored);
+					ui.showToast('Backup restored!', 'success');
+				}
+			});
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : 'Invalid file';
 			ui.showToast(`Import failed: ${msg}`, 'error');

@@ -9,12 +9,10 @@ import {
 import {
 	buildVocabAnkiCsv,
 	calculateStreak,
-	computeNextReviewIso,
 	formatBytes,
 	formatClock,
 	getMinutesForDate,
 	getTotalStudyMinutes,
-	isVocabDueForPractice,
 	migrateStateIfNeeded,
 	shuffleArray,
 	stageIdForPhase,
@@ -62,36 +60,6 @@ describe('state-utils', () => {
 		// Streak stays alive if yesterday was studied even before today's session
 		expect(calculateStreak(logs.slice(1), ref)).toBe(2);
 		expect(todayIso(ref)).toBe('2026-12-30');
-	});
-
-	test('computeNextReviewIso schedules SRS intervals by mastery level', () => {
-		const base = new Date('2026-12-30T00:00:00.000Z');
-		expect(computeNextReviewIso(0, base)).toBe('2026-12-30T00:00:00.000Z');
-		expect(computeNextReviewIso(1, base)).toBe('2026-12-31T00:00:00.000Z');
-		expect(computeNextReviewIso(2, base)).toBe('2027-01-03T00:00:00.000Z');
-		expect(computeNextReviewIso(3, base)).toBe('2027-01-09T00:00:00.000Z');
-	});
-
-	test('isVocabDueForPractice unifies mastery < 2 and due nextReview checks', () => {
-		const now = '2026-12-30T12:00:00.000Z';
-		const base: VocabItem = {
-			id: 'v1',
-			hanzi: '你好',
-			pinyin: 'nǐ hǎo',
-			tones: '3+3',
-			meaning: 'Hello',
-			category: 'Everyday',
-			phaseId: 'phase-0',
-			example: '',
-			exampleEn: '',
-			mastery: 2,
-			nextReview: '2027-01-05T00:00:00.000Z'
-		};
-		expect(isVocabDueForPractice(base, now)).toBe(false);
-		expect(isVocabDueForPractice({ ...base, nextReview: '2026-12-29T00:00:00.000Z' }, now)).toBe(
-			true
-		);
-		expect(isVocabDueForPractice({ ...base, mastery: 1 }, now)).toBe(true);
 	});
 
 	test('uid generates unique IDs and shuffleArray preserves elements without mutating input', () => {

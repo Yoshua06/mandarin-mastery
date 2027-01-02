@@ -34,10 +34,12 @@
 		const candidates = flat.filter((i) => i.hanzi !== prevZh);
 		const source = candidates.length ? candidates : flat;
 		const pick = source[Math.floor(Math.random() * source.length)];
-		const distractorPool = shuffleArray(flat.filter((c) => c.pair !== pick.pair));
+		// Tone sandhi makes 3+3 sound exactly like 2+3, so the two can never compete as answers
+		const sound = (pair: string) => pair.replace(/^3\+3.*$/, '2+3');
+		const distractorPool = shuffleArray(flat.filter((c) => sound(c.pair) !== sound(pick.pair)));
 		const distractors: string[] = [];
 		for (const cand of distractorPool) {
-			if (!distractors.includes(cand.pair)) {
+			if (!distractors.some((d) => sound(d) === sound(cand.pair))) {
 				distractors.push(cand.pair);
 				if (distractors.length === 3) break;
 			}

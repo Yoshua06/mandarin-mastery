@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import type { PracticeSubtab } from '#lib/types/domain';
@@ -6,6 +7,7 @@
 	import { stopMandarinSpeech } from '#lib/utils/speech';
 	import { buildVocabAnkiCsv, todayIso } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+	import PageMeta from '#lib/components/PageMeta.svelte';
 	import Term from '#lib/components/Term.svelte';
 	import PinyinChartTab from '#lib/components/practice/PinyinChartTab.svelte';
 	import EarTrainerTab from '#lib/components/practice/EarTrainerTab.svelte';
@@ -26,18 +28,15 @@
 		'typing'
 	];
 
-	let subtab = $state<PracticeSubtab>('pinyin');
-
-	$effect(() => {
+	// The URL is the source of truth, so a tab survives reload, Back and sharing
+	let subtab = $derived.by<PracticeSubtab>(() => {
 		const tabParam = page.url.searchParams.get('tab') as PracticeSubtab | null;
-		if (tabParam && VALID_TABS.includes(tabParam)) {
-			subtab = tabParam;
-		}
+		return tabParam && VALID_TABS.includes(tabParam) ? tabParam : 'pinyin';
 	});
 
 	function switchTab(next: PracticeSubtab) {
 		stopMandarinSpeech();
-		subtab = next;
+		void goto(`/practice?tab=${next}`, { replace: true, reset: false });
 	}
 
 	function exportAnkiCsv() {
@@ -50,9 +49,10 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Practice Studio · HanziPath</title>
-</svelte:head>
+<PageMeta
+	title="Chinese Flashcards, Tones &amp; Pinyin Practice · HanziPath"
+	description="Practise Mandarin tones, Pinyin sounds, characters and vocabulary with an ear trainer, spaced-repetition flashcards, typing drills and voice shadowing."
+/>
 
 <div class="page-header">
 	<div class="page-header-copy">

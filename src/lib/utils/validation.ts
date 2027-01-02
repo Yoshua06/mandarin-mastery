@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidCalendarDate } from './state-utils';
 
 export const authCredentialsSchema = z.object({
 	email: z.string().trim().email('Please enter a valid email address.').max(254),
@@ -59,12 +60,7 @@ const isoTimestampSchema = z
 
 const nullableIsoTimestampSchema = isoTimestampSchema.nullable();
 
-export function isValidCalendarDate(dateStr: string): boolean {
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
-	const [y, m, d] = dateStr.split('-').map(Number);
-	const dt = new Date(Date.UTC(y, m - 1, d));
-	return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
-}
+export { isValidCalendarDate };
 
 const calendarDateSchema = z
 	.string()
@@ -140,7 +136,9 @@ export const syncMutationOpSchema = z.discriminatedUnion('op', [
 			example: z.string().max(600),
 			example_en: z.string().max(600),
 			mastery: z.number().int().min(0).max(3),
-			next_review: nullableIsoTimestampSchema
+			next_review: nullableIsoTimestampSchema,
+			interval_days: z.number().int().min(0).max(3650).nullable().optional(),
+			ease: z.number().min(1).max(5).nullable().optional()
 		})
 	}),
 	z.object({
@@ -237,7 +235,9 @@ const backupVocabSchema = z.object({
 	example: z.string().max(600).default(''),
 	exampleEn: z.string().max(600).default(''),
 	mastery: z.number().int().min(0).max(3).default(0),
-	nextReview: nullableIsoTimestampSchema.default(null)
+	nextReview: nullableIsoTimestampSchema.default(null),
+	intervalDays: z.number().int().min(0).max(3650).nullable().optional(),
+	ease: z.number().min(1).max(5).nullable().optional()
 });
 
 const backupStudyLogSchema = z.object({

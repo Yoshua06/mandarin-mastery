@@ -88,6 +88,7 @@
 			type="text"
 			class="input"
 			id="mat-title"
+			maxlength={300}
 			bind:value={title}
 			placeholder="e.g., My Work Meeting Vocabulary Sheet"
 			required
@@ -124,7 +125,7 @@
 	</div>
 	<div class="field">
 		<label for="mat-notes">Short Summary</label>
-		<input type="text" class="input" id="mat-notes" bind:value={notes} />
+		<input type="text" class="input" id="mat-notes" maxlength={2000} bind:value={notes} />
 	</div>
 	{#if existing?.type !== 'Uploaded File'}
 		<div class="field">

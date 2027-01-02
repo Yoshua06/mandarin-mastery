@@ -7,11 +7,12 @@ import type {
 	WeeklyScheduleStage,
 	WorkspaceState
 } from '#lib/types/domain';
+import { CORE_VOCAB_PACK } from './vocab-packs';
 
 // 100% Self-Contained Simplified Mandarin Curriculum (Zero External Websites or Third-Party Apps).
 // Tailored for: Simplified Chinese, 30 min/day, Everyday Conversation & Travel -> Business/Tech & Work.
 
-export const CURRICULUM_VERSION = 3;
+export const CURRICULUM_VERSION = 4;
 
 export const PHASES: Phase[] = [
   {
@@ -248,9 +249,9 @@ Most Mandarin words are 2 syllables long. Drilling all 20 pairs builds natural r
 - **一 (yī)**: Before 4th tone → \`yí\` (\`一个 yí gè\`); before 1st/2nd/3rd tone → \`yì\` (\`一杯 yì bēi\`).
 
 ### 30-Minute Built-In Drill
-- [ ] Click **Open Ear & Tone Trainer** above and click through all 20 cells of the **Tone-Pair Matrix** aloud.
+- [ ] Click **Open Ear & Tone Trainer** below and click through all 20 cells of the **Tone-Pair Matrix** aloud.
 - [ ] Switch to the **Blind Tone Quiz** right above the matrix and score 10+ correct answers.
-- [ ] Open the **Tone Sandhi Handbook** above to review tricky exceptions.`,
+- [ ] Open the **Tone Sandhi Handbook** below to review tricky exceptions.`,
     userNotes: '',
     materialIds: ['mat-guide-tones'],
   },
@@ -273,7 +274,7 @@ Over 80% of Simplified characters combine one **meaning component** + one **soun
 - \`铁 (tiě, iron/metro)\` = \`钅\` (metal) + \`失\` (sound)
 
 ### 30-Minute Built-In Drill
-- [ ] Click **Open Character Explorer** above and study all **18 Core Semantic Radicals** (\`氵, 讠, 亻, 口, 木, 扌, 心, 女, 日, 火, 钅, 饣, 辶, 宀, 目, 门, 车, 贝\`).
+- [ ] Click **Open Character Explorer** below and study all **18 Core Semantic Radicals** (\`氵, 讠, 亻, 口, 木, 扌, 心, 女, 日, 火, 钅, 饣, 辶, 宀, 目, 门, 车, 贝\`).
 - [ ] Inspect 10 character breakdown cards (\`好, 请, 问, 谢, 电, 脑, 机, 工, 作, 明\`) and tap 🔊 on their compound words.`,
     userNotes: '',
     materialIds: ['mat-guide-radicals'],
@@ -293,7 +294,7 @@ Over 80% of Simplified characters combine one **meaning component** + one **soun
     summary: 'Test your ear blind, record your voice to self-check tones, and read your first built-in Mandarin story!',
     guide: `### Phase 0 Graduation Checklist
 - [ ] Run **15 questions** in the built-in **Ear Trainer (Single Tones + Pinyin Sound Traps)** — aim for 85–90%+.
-- [ ] Click **Open Built-In Story: 第一杯咖啡** above, listen line-by-line, and pass the 2 comprehension questions.
+- [ ] Click **Open Built-In Story: 第一杯咖啡** below, listen line-by-line, and pass the 2 comprehension questions.
 - [ ] Open **Typing & Voice Studio**, record yourself saying the 6 lines of *第一杯咖啡*, and play your recording back next to the native audio.`,
     userNotes: '',
     materialIds: ['mat-guide-tones', 'mat-guide-radicals'],
@@ -363,7 +364,7 @@ Over 80% of Simplified characters combine one **meaning component** + one **soun
     vocabIds: ['v4', 'v11', 'v15', 'v16', 'v17'],
     summary: 'Read and shadow the built-in Shanghai lunch dialogue: asking recommendations, spice level, and QR payment.',
     guide: `### Built-In Travel Dialogue Study
-- [ ] Click **Open Story: 午餐吃什么？** above.
+- [ ] Click **Open Story: 午餐吃什么？** below.
 - [ ] **Pass 1**: Read with Pinyin + English ON, tapping 🔊 on every sentence.
 - [ ] **Pass 2**: Toggle **Pinyin OFF** and **English OFF** to train pure Simplified character recognition!
 - [ ] Save all 4 story vocab words (\`推荐, 微辣, 二维码, 一共\`) straight into your Vocab Bank and pass the comprehension quiz.`,
@@ -383,9 +384,9 @@ Over 80% of Simplified characters combine one **meaning component** + one **soun
     vocabIds: ['v3', 'v12', 'v13', 'v14', 'v18'],
     summary: 'Master airport taxis, hotel check-in, passports, breakfast hours, and walking directions.',
     guide: `### Built-In Transit & Hotel Practice
-- [ ] Click **Open Story: 机场、滴滴和酒店** above and listen through all 8 lines.
+- [ ] Click **Open Story: 机场、滴滴和酒店** below and listen through all 8 lines.
 - [ ] Toggle Pinyin OFF and read the customer lines aloud without hesitating.
-- [ ] Open the built-in **China Travel Survival Handbook** above and practice the emergency & transit phrases.`,
+- [ ] Open the built-in **China Travel Survival Handbook** below and practice the emergency & transit phrases.`,
     userNotes: '',
     materialIds: ['mat-guide-travel'],
   },
@@ -462,7 +463,7 @@ Over 80% of Simplified characters combine one **meaning component** + one **soun
     vocabIds: ['v9', 'v20', 'v21', 'v22'],
     summary: 'Combine travel and office Mandarin through the built-in Beijing business trip story (去北京出差).',
     guide: `### Built-In Story & Shadowing
-- [ ] Open **Built-In Story: 去北京出差** above.
+- [ ] Open **Built-In Story: 去北京出差** below.
 - [ ] Listen twice, toggle Pinyin OFF, and save \`高铁, 拜访, 演示\` to your Vocab Bank.
 - [ ] Record a 60-second voice note in **Typing & Voice Studio** describing a real or imaginary business trip.`,
     userNotes: '',
@@ -484,8 +485,8 @@ Over 80% of Simplified characters combine one **meaning component** + one **soun
     vocabIds: ['v17', 'v24', 'v25', 'v29'],
     summary: 'Master real Chinese office chat culture: 收到, 辛苦了, 麻烦您, 同步进度, and 对齐.',
     guide: `### Built-In Workplace Immersion
-- [ ] Open **Built-In Story: 产品上线前的同步** above and study all 6 team chat messages.
-- [ ] Read **Polite Workplace Cushioning** in the Grammar Handbook and the **WeChat & Feishu Workplace Phrasebook** above.
+- [ ] Open **Built-In Story: 产品上线前的同步** below and study all 6 team chat messages.
+- [ ] Read **Polite Workplace Cushioning** in the Grammar Handbook and the **WeChat & Feishu Workplace Phrasebook** below.
 - [ ] Complete the Work Typing Drills (\`收到, 辛苦了, 需求, 上线\`) in **Practice Studio → Typing & Voice**.`,
     userNotes: '',
     materialIds: ['mat-guide-workplace'],
@@ -503,7 +504,7 @@ Over 80% of Simplified characters combine one **meaning component** + one **soun
     vocabIds: ['v7', 'v8', 'v26', 'v27', 'v28', 'v30'],
     summary: 'Build fluency across software engineering, product specs, QA testing, analytics, and AI discussions.',
     guide: `### Built-In Tech Studio
-- [ ] Read the built-in **Tech, Product & AI Mandarin Glossary** above.
+- [ ] Read the built-in **Tech, Product & AI Mandarin Glossary** below.
 - [ ] Study **就 vs 才** in the Grammar Handbook so your timeline updates sound natural.
 - [ ] Practice all Business/Tech flashcards with Pinyin hidden.`,
     userNotes: '',
@@ -524,7 +525,7 @@ Over 80% of Simplified characters combine one **meaning component** + one **soun
     vocabIds: ['v26', 'v27', 'v28', 'v30'],
     summary: 'Read native-style Chinese tech analysis with Pinyin hidden and master high-impact business Chengyu.',
     guide: `### Native-Style Reading Without Training Wheels
-- [ ] Open **Built-In Essay: 人工智能产品如何真正落地** above.
+- [ ] Open **Built-In Essay: 人工智能产品如何真正落地** below.
 - [ ] Read Paragraph 1–4 first with **Pinyin OFF** and **English OFF**, using audio only if you get stuck.
 - [ ] Save \`落地, 痛点, 事半功倍, 一目了然\` into your Vocab Bank and summarize the essay in 3 Chinese sentences in your notes below.`,
     userNotes: '',
@@ -543,7 +544,7 @@ Over 80% of Simplified characters combine one **meaning component** + one **soun
     vocabIds: ['v31', 'v32', 'v33', 'v34'],
     summary: 'Deploy concise 4-character idioms naturally in discussions without sounding stiff.',
     guide: `### Built-In Chengyu Mastery
-- [ ] Open the built-in **Top 16 High-ROI Business & Everyday Chengyu Handbook** above.
+- [ ] Open the built-in **Top 16 High-ROI Business & Everyday Chengyu Handbook** below.
 - [ ] Pick 4 Chengyu relevant to your real job and write one original work sentence for each inside your Lesson Notes.`,
     userNotes: '',
     materialIds: ['mat-guide-chengyu'],
@@ -563,8 +564,8 @@ Over 80% of Simplified characters combine one **meaning component** + one **soun
     vocabIds: ['v35', 'v36', 'v37', 'v38'],
     summary: 'Transform everyday spoken Mandarin into crisp executive memos and strategy proposals.',
     guide: `### Executive Register Upgrade
-- [ ] Open **Built-In Study: 口语 vs 书面语：跨国技术合作汇报** above and compare each Spoken vs. Formal pair side-by-side.
-- [ ] Study **Spoken → Formal Written Upgrades** in the Grammar Handbook and the **Near-Synonym Precision Guide** above.
+- [ ] Open **Built-In Study: 口语 vs 书面语：跨国技术合作汇报** below and compare each Spoken vs. Formal pair side-by-side.
+- [ ] Study **Spoken → Formal Written Upgrades** in the Grammar Handbook and the **Near-Synonym Precision Guide** below.
 - [ ] Rewrite one casual project update from your real job into formal \`书面语\` inside your Lesson Notes.`,
     userNotes: '',
     materialIds: ['mat-guide-register-synonyms'],
@@ -584,8 +585,8 @@ Over 80% of Simplified characters combine one **meaning component** + one **soun
     vocabIds: ['v39', 'v40'],
     summary: 'Decode classical particles (之, 于, 以, 乃, 方) and classical maxims used in high-level speeches and essays.',
     guide: `### C2 / HSK 7–9 Rhetoric Study
-- [ ] Open **Built-In Study: 现代商业演讲中的文言与成语** above and listen at normal speed.
-- [ ] Study **Classical Particles Living in Modern Chinese** in the Grammar Handbook and the **Classical Roots Cheat Sheet** above.
+- [ ] Open **Built-In Study: 现代商业演讲中的文言与成语** below and listen at normal speed.
+- [ ] Study **Classical Particles Living in Modern Chinese** in the Grammar Handbook and the **Classical Roots Cheat Sheet** below.
 - [ ] Shadow both keynote excerpts in **Typing & Voice Studio**, focusing on pacing, stress, and authoritative delivery.`,
     userNotes: '',
     materialIds: ['mat-guide-classical'],
@@ -935,6 +936,9 @@ export const INITIAL_VOCAB: VocabItem[] = [
   { id: 'v38', hanzi: '实施', pinyin: 'shíshī', tones: '2+1', meaning: 'Execute / Implement (a plan/policy)', category: 'Work', phaseId: 'phase-5', example: '新流程将于下月正式实施。', exampleEn: 'The new workflow will be officially implemented next month.', mastery: 0, nextReview: null },
   { id: 'v39', hanzi: '知行合一', pinyin: 'zhīxíng-héyī', tones: '1+2+2+1', meaning: 'Unity of knowledge and action', category: 'Business/Tech', phaseId: 'phase-6', example: '真正的高手能够做到知行合一。', exampleEn: 'True experts unite deep knowledge with disciplined action.', mastery: 0, nextReview: null },
   { id: 'v40', hanzi: '行稳致远', pinyin: 'xíngwěn-zhìyuǎn', tones: '2+3+4+3', meaning: 'Go steady and travel far', category: 'Business/Tech', phaseId: 'phase-6', example: '唯有长期积累，方能行稳致远。', exampleEn: 'Only through long-term accumulation can one go steady and far.', mastery: 0, nextReview: null },
+
+  // Core HSK 1–2 words (curriculum v4)
+  ...CORE_VOCAB_PACK,
 ];
 
 export const TONE_PAIR_MATRIX: TonePairCell[][] = [

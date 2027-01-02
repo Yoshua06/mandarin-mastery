@@ -219,9 +219,11 @@ export type Database = {
 				Row: {
 					category: string;
 					example: string;
+					ease: number | null;
 					example_en: string;
 					hanzi: string;
 					id: string;
+					interval_days: number | null;
 					mastery: number;
 					meaning: string;
 					next_review: string | null;
@@ -235,9 +237,11 @@ export type Database = {
 				Insert: {
 					category?: string;
 					example?: string;
+					ease?: number | null;
 					example_en?: string;
 					hanzi: string;
 					id: string;
+					interval_days?: number | null;
 					mastery?: number;
 					meaning: string;
 					next_review?: string | null;
@@ -250,9 +254,11 @@ export type Database = {
 				Update: {
 					category?: string;
 					example?: string;
+					ease?: number | null;
 					example_en?: string;
 					hanzi?: string;
 					id?: string;
+					interval_days?: number | null;
 					mastery?: number;
 					meaning?: string;
 					next_review?: string | null;
