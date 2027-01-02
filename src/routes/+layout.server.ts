@@ -1,11 +1,15 @@
 import type { LayoutServerLoad } from './$types';
 import type { WorkspaceSnapshotResponse } from '#lib/types/domain';
 
-export const load: LayoutServerLoad = async ({ locals }) => {
+export const load: LayoutServerLoad = async ({ locals, depends, isDataRequest }) => {
+	// Re-run when the session changes, so sign-in/out in any tab reaches the client store
+	depends('supabase:auth');
+
 	const user = await locals.getAuthUser();
 	let initialSnapshot: WorkspaceSnapshotResponse | null = null;
 
-	if (user) {
+	// Client-side refreshes only need the session; the store syncs its own data by delta
+	if (user && !isDataRequest) {
 		try {
 			const { data, error } = await locals.supabase.rpc('get_workspace_snapshot', {
 				p_since: null

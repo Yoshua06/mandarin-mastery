@@ -6,6 +6,7 @@
 	import { findNextLesson } from '#lib/utils/guidance';
 	import Icon, { type IconName } from '#lib/components/Icon.svelte';
 	import VoiceCheckPanel from '#lib/components/VoiceCheckPanel.svelte';
+	import PageMeta from '#lib/components/PageMeta.svelte';
 
 	const workspace = getWorkspace();
 	const ui = getUi();
@@ -125,9 +126,10 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Start Here · HanziPath</title>
-</svelte:head>
+<PageMeta
+	title="Start Here: Learn Mandarin as a Beginner · HanziPath"
+	description="How to start learning Mandarin Chinese today: check your audio, follow the lessons in order, study 30 minutes a day, and set up a Chinese keyboard."
+/>
 
 <div class="page-header">
 	<div class="page-header-copy">

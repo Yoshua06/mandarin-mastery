@@ -24,7 +24,8 @@ Tailored for: **Simplified Chinese (`简体字`) · 30 min/day · Everyday Conve
 - **Today & 30-Min Focus Timer (`/`)**: Wall-clock accurate segmented daily timer (stays live in the sidebar/mobile bar), 12-week consistency heatmap, streak counter, and weekday action plan.
 - **Lessons & HSK 3.0 Roadmap (`/lessons`)**: Phases 0–6 with exit milestones, interactive Markdown checklists, auto-saving lesson notes, 5-tone & vocabulary audio cards, and 1-click studio launchers.
 - **Stories & Grammar (`/stories`)**: 9 original graded stories & dialogues (Phase 0 → Phase 6) with synced line-by-line `zh-CN` audio, Pinyin/English toggles, 1-click vocab saving, and comprehension quizzes, plus a 13-unit Grammar Handbook (A1–C2).
-- **Practice Studio (`/practice`)**: Interactive Pinyin Sound Chart, Blind Ear & Tone Trainer + 20 Tone-Pair Matrix (`R`/`1–4`/`Enter` hotkeys), Character & Radical Anatomy Explorer, Vocab Bank with Anki CSV export, Flashcards SRS (`Space`/`1`/`2`/`3` hotkeys), Typing Drills & In-Browser Voice Shadowing Studio.
+- **Offline**: a service worker caches the app shell, so every page works without a connection and edits sync when it returns. Signed-in HTML and API responses are never cached.
+- **Practice Studio (`/practice`)**: Interactive Pinyin Sound Chart, Blind Ear & Tone Trainer + 20 Tone-Pair Matrix (`R`/`1–4`/`Enter` hotkeys), Character & Radical Anatomy Explorer, Vocab Bank with Anki CSV export, Flashcards with a daily review queue (due words + 10 new a day, growing intervals, `Space`/`1`–`4` hotkeys), Typing Drills & In-Browser Voice Shadowing Studio.
 - **Internal Materials Vault (`/vault`)**: 11 built-in Study Handbooks + personal Markdown notes and drag-and-drop uploaded files (PDFs, audio, images, Markdown/CSV) stored in IndexedDB and synced privately via Supabase Storage (`≤ 25 MB`).
 - **30-Min Weekly Playbook (`/schedule`)**: Structured 7-day study splits across Stages A–D.
 
@@ -47,7 +48,7 @@ bun run dev
 
 ```bash
 bun run check   # SvelteKit sync + svelte-check strict TypeScript validation
-bun test        # Unit tests (sync outbox, delta merge, Markdown XSS, Zod schemas, SRS/streak)
+bun test        # Unit tests (sync outbox, guest/cloud merge, curriculum migration, SRS, content integrity, Markdown XSS, Zod schemas)
 bun run build   # Precompressed production build (Brotli + Gzip)
 bun run start   # Launch production server natively on Bun (bun ./build/index.js)
 ```
@@ -65,4 +66,4 @@ docker run -p 4173:4173 -e ORIGIN="https://your-domain.com" hanzipath:latest
 
 ### Database Migrations
 
-Reproducible SQL migrations live in [`supabase/migrations/`](./supabase/migrations/). Production hardening tip: enable **Leaked Password Protection** in Supabase Auth settings (`Authentication → Providers / Password Security`).
+Reproducible SQL migrations live in [`supabase/migrations/`](./supabase/migrations/). Apply `20270102_add_vocab_srs_fields.sql` to sync flashcard intervals between devices; the app still runs without it, but each device then estimates intervals from the next review date. Production hardening tip: enable **Leaked Password Protection** in Supabase Auth settings (`Authentication → Providers / Password Security`).

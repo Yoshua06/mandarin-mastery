@@ -2,6 +2,7 @@
 	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import { formatBytes, tagBadgeClass } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+	import PageMeta from '#lib/components/PageMeta.svelte';
 
 	const workspace = getWorkspace();
 	const ui = getUi();
@@ -85,9 +86,10 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Study Vault · HanziPath</title>
-</svelte:head>
+<PageMeta
+	title="Mandarin Study Handbooks · HanziPath"
+	description="Built-in Mandarin handbooks for tones, radicals, travel, dining, workplace and business Chinese, plus your own notes and files."
+/>
 
 <div class="page-header">
 	<div class="page-header-copy">

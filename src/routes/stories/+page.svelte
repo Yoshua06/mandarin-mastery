@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { GRADED_STORIES, GRAMMAR_LIBRARY } from '#lib/data/learning-content';
 	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import type { StoriesSubtab } from '#lib/types/domain';
@@ -9,15 +10,14 @@
 		speakMandarinSequence,
 		stopMandarinSpeech
 	} from '#lib/utils/speech';
-	import { tagBadgeClass, uid } from '#lib/utils/state-utils';
+	import { stableShuffle, tagBadgeClass, uid } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+	import PageMeta from '#lib/components/PageMeta.svelte';
 	import Term from '#lib/components/Term.svelte';
 
 	const workspace = getWorkspace();
 	const ui = getUi();
 
-	let subtab = $state<StoriesSubtab>('stories');
-	let selectedStoryId = $state(GRADED_STORIES[0].id);
 	let showPinyin = $state(workspace.state.profile.showPinyinByDefault ?? true);
 	let userToggledPinyin = $state(false);
 	let showEnglish = $state(true);
@@ -35,24 +35,27 @@
 		}
 	});
 
+	// The URL is the source of truth, so the open story or tab survives reload, Back and sharing
+	let storyParam = $derived(page.url.searchParams.get('story'));
+	let selectedStoryId = $derived(
+		GRADED_STORIES.some((s) => s.id === storyParam) ? (storyParam as string) : GRADED_STORIES[0].id
+	);
+	let subtab = $derived<StoriesSubtab>(
+		page.url.searchParams.get('tab') === 'grammar' ? 'grammar' : 'stories'
+	);
+
 	$effect(() => {
-		const tabParam = page.url.searchParams.get('tab');
-		const storyParam = page.url.searchParams.get('story');
 		const phaseParam = page.url.searchParams.get('phase');
-		if (tabParam === 'grammar' || tabParam === 'stories') {
-			subtab = tabParam;
-		}
-		if (storyParam && GRADED_STORIES.some((s) => s.id === storyParam)) {
-			selectedStoryId = storyParam;
-			subtab = 'stories';
-		}
-		if (
-			phaseParam &&
-			(phaseParam === 'all' || workspace.state.phases.some((p) => p.id === phaseParam))
-		) {
-			grammarPhaseFilter = phaseParam;
-		}
+		if (!phaseParam) return;
+		const known = untrack(() => workspace.state.phases.some((p) => p.id === phaseParam));
+		if (phaseParam === 'all' || known) grammarPhaseFilter = phaseParam;
 	});
+
+	function openTab(next: StoriesSubtab) {
+		stopStoryPlayback();
+		const query = next === 'grammar' ? '?tab=grammar' : `?story=${selectedStoryId}`;
+		void goto(`/stories${query}`, { replace: true, reset: false });
+	}
 
 	onDestroy(() => {
 		stopStoryPlayback();
@@ -108,7 +111,7 @@
 
 	function selectStory(id: string) {
 		stopStoryPlayback();
-		selectedStoryId = id;
+		void goto(`/stories?story=${id}`, { replace: true, reset: false });
 	}
 
 	function speakLine(text: string, slow = false) {
@@ -177,9 +180,10 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Stories &amp; Grammar · HanziPath</title>
-</svelte:head>
+<PageMeta
+	title="Graded Chinese Stories &amp; Grammar · HanziPath"
+	description="Read and listen to graded Chinese stories with Pinyin, English and line-by-line audio, plus a clear A1–C2 grammar handbook with examples."
+/>
 
 <div class="page-header">
 	<div class="page-header-copy">
@@ -197,10 +201,7 @@
 		role="tab"
 		aria-selected={subtab === 'stories'}
 		class="subtab {subtab === 'stories' ? 'active' : ''}"
-		onclick={() => {
-			stopStoryPlayback();
-			subtab = 'stories';
-		}}
+		onclick={() => openTab('stories')}
 	>
 		<Icon name="book" size={14} /> Graded Stories &amp; Dialogues ({GRADED_STORIES.length})
 	</button>
@@ -209,10 +210,7 @@
 		role="tab"
 		aria-selected={subtab === 'grammar'}
 		class="subtab {subtab === 'grammar' ? 'active' : ''}"
-		onclick={() => {
-			stopStoryPlayback();
-			subtab = 'grammar';
-		}}
+		onclick={() => openTab('grammar')}
 	>
 		<Icon name="bookmark" size={14} /> Grammar Handbook ({GRAMMAR_LIBRARY.length} Units)
 	</button>
@@ -422,7 +420,7 @@
 							{qIdx + 1}. {qItem.q}
 						</div>
 						<div style="display:flex;gap:8px;flex-wrap:wrap;">
-							{#each qItem.options as opt, optIdx (optIdx)}
+							{#each stableShuffle(qItem.options, `${story.id}-${qIdx}`) as { item: opt, index: optIdx } (optIdx)}
 								<button
 									type="button"
 									class="quiz-choice-btn {quizAnswers[`${story.id}-${qIdx}`] !== undefined

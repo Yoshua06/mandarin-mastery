@@ -1,3 +1,4 @@
+import { CURRICULUM_VERSION } from '#lib/data/seed-data';
 import type {
 	Lesson,
 	LessonStatus,
@@ -7,6 +8,25 @@ import type {
 	VocabItem,
 	WorkspaceState
 } from '#lib/types/domain';
+
+/** Mirrors the server-side limits in validation.ts so a long field is trimmed instead of rejected. */
+function clip(value: string | null | undefined, max: number): string {
+	const s = value || '';
+	return s.length > max ? s.slice(0, max) : s;
+}
+
+function clipList(values: unknown, maxItems: number, maxLen: number): string[] {
+	return Array.isArray(values) ? values.slice(0, maxItems).map((v) => clip(String(v), maxLen)) : [];
+}
+
+function clipNullable(value: string | null | undefined, max: number): string | null {
+	return value ? clip(value, max) : null;
+}
+
+function toInt(value: unknown, fallback: number, min: number, max: number): number {
+	const n = Math.round(Number(value));
+	return Number.isFinite(n) && n !== 0 ? Math.min(max, Math.max(min, n)) : fallback;
+}
 
 function parseSortOrder(value: unknown): number {
 	if (value == null || value === '') return 1;
@@ -21,16 +41,16 @@ export function lessonToOp(lesson: Lesson): Extract<SyncMutationOp, { op: 'upser
 			id: lesson.id,
 			phase_id: lesson.phaseId || 'phase-0',
 			sort_order: parseSortOrder(lesson.order),
-			title: lesson.title,
-			duration_min: Math.min(240, Math.max(5, Number(lesson.durationMin) || 30)),
-			tags: Array.isArray(lesson.tags) ? [...lesson.tags] : [],
+			title: clip(lesson.title, 300).trim() || 'Untitled Lesson',
+			duration_min: toInt(lesson.durationMin, 30, 5, 240),
+			tags: clipList(lesson.tags, 20, 64),
 			status: lesson.status || 'not_started',
 			completed_at: lesson.completedAt || null,
-			summary: lesson.summary || '',
-			guide: lesson.guide || '',
-			user_notes: lesson.userNotes || '',
-			material_ids: Array.isArray(lesson.materialIds) ? [...lesson.materialIds] : [],
-			vocab_ids: Array.isArray(lesson.vocabIds) ? [...lesson.vocabIds] : [],
+			summary: clip(lesson.summary, 2000),
+			guide: clip(lesson.guide, 100_000),
+			user_notes: clip(lesson.userNotes, 100_000),
+			material_ids: clipList(lesson.materialIds, 100, 160),
+			vocab_ids: clipList(lesson.vocabIds, 200, 160),
 			story_id: lesson.storyId || null,
 			show_tone_quick_bar: Boolean(lesson.showToneQuickBar)
 		}
@@ -66,18 +86,21 @@ export function materialToOp(mat: Material): Extract<SyncMutationOp, { op: 'upse
 		op: 'upsert_material',
 		data: {
 			id: mat.id,
-			title: mat.title,
+			title: clip(mat.title, 300).trim() || 'Untitled Material',
 			phase_id: mat.phaseId || 'phase-0',
-			type: mat.type || 'Note / Markdown',
-			tags: Array.isArray(mat.tags) ? [...mat.tags] : [],
+			type: clip(mat.type, 80).trim() || 'Note / Markdown',
+			tags: clipList(mat.tags, 20, 64),
 			favorite: Boolean(mat.favorite),
-			notes: mat.notes || '',
-			content: mat.content || '',
+			notes: clip(mat.notes, 2000),
+			content: clip(mat.content, 250_000),
 			file_id: mat.fileId || null,
 			storage_path: mat.storagePath || null,
-			file_name: mat.fileName || null,
-			file_size: mat.fileSize != null ? Number(mat.fileSize) : null,
-			file_mime: mat.fileMime || null,
+			file_name: clipNullable(mat.fileName, 300),
+			file_size:
+				mat.fileSize != null
+					? Math.min(500 * 1024 * 1024, Math.max(0, Math.round(Number(mat.fileSize)) || 0))
+					: null,
+			file_mime: clipNullable(mat.fileMime, 160),
 			created_at: mat.createdAt || new Date().toISOString()
 		}
 	};
@@ -108,16 +131,18 @@ export function vocabToOp(v: VocabItem): Extract<SyncMutationOp, { op: 'upsert_v
 		op: 'upsert_vocab',
 		data: {
 			id: v.id,
-			hanzi: v.hanzi,
-			pinyin: v.pinyin,
-			tones: v.tones || '',
-			meaning: v.meaning,
-			category: v.category || 'Everyday',
+			hanzi: clip(v.hanzi, 120),
+			pinyin: clip(v.pinyin, 200),
+			tones: clip(v.tones, 40),
+			meaning: clip(v.meaning, 400),
+			category: clip(v.category, 80).trim() || 'Everyday',
 			phase_id: v.phaseId || 'phase-0',
-			example: v.example || '',
-			example_en: v.exampleEn || '',
-			mastery: Math.min(3, Math.max(0, Number(v.mastery) || 0)),
-			next_review: v.nextReview || null
+			example: clip(v.example, 600),
+			example_en: clip(v.exampleEn, 600),
+			mastery: Math.min(3, Math.max(0, Math.round(Number(v.mastery)) || 0)),
+			next_review: v.nextReview || null,
+			interval_days: v.intervalDays ?? null,
+			ease: v.ease ?? null
 		}
 	};
 }
@@ -135,6 +160,8 @@ export function rowToVocab(r: Record<string, unknown>): VocabItem {
 		exampleEn: String(r.example_en || ''),
 		mastery: Number(r.mastery) || 0,
 		nextReview: r.next_review ? String(r.next_review) : null,
+		intervalDays: r.interval_days != null ? Number(r.interval_days) : null,
+		ease: r.ease != null ? Number(r.ease) : null,
 		updatedAt: r.updated_at ? String(r.updated_at) : undefined
 	};
 }
@@ -145,9 +172,9 @@ export function studyLogToOp(l: StudyLog): Extract<SyncMutationOp, { op: 'upsert
 		data: {
 			id: l.id,
 			study_date: l.date,
-			minutes: Math.min(1440, Math.max(1, Number(l.minutes) || 30)),
+			minutes: toInt(l.minutes, 30, 1, 1440),
 			phase_id: l.phaseId || 'phase-0',
-			note: l.note || '',
+			note: clip(l.note, 500),
 			created_at: l.createdAt || new Date().toISOString()
 		}
 	};
@@ -173,9 +200,31 @@ export function workspaceToOp(
 		data: {
 			profile: JSON.parse(JSON.stringify(state.profile)),
 			phases: JSON.parse(JSON.stringify(state.phases)),
-			curriculum_version: state.curriculumVersion || 3
+			curriculum_version: state.curriculumVersion || CURRICULUM_VERSION
 		}
 	};
+}
+
+function indexOps(state: WorkspaceState): Map<string, string> {
+	return new Map(
+		buildFullWorkspaceSeedOps(state).map((op) => [
+			op.op === 'upsert_workspace' ? 'workspace' : `${op.op}:${'data' in op ? op.data.id : op.id}`,
+			JSON.stringify(op)
+		])
+	);
+}
+
+/** Upserts only the rows that differ between two states (never deletes). */
+export function buildChangedRowOps(
+	previous: WorkspaceState,
+	next: WorkspaceState
+): SyncMutationOp[] {
+	const before = indexOps(previous);
+	const ops: SyncMutationOp[] = [];
+	for (const [key, json] of indexOps(next)) {
+		if (before.get(key) !== json) ops.push(JSON.parse(json) as SyncMutationOp);
+	}
+	return ops;
 }
 
 export function buildFullWorkspaceSeedOps(state: WorkspaceState): SyncMutationOp[] {

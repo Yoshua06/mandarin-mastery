@@ -80,7 +80,7 @@ export const PINYIN_GROUPS: PinyinGroup[] = [
       { base: 'ba', tones: [{ py: 'bā', zh: '八' }, { py: 'bá', zh: '拔' }, { py: 'bǎ', zh: '把' }, { py: 'bà', zh: '爸' }] },
       { base: 'pa (aspirated)', tones: [{ py: 'pā', zh: '趴' }, { py: 'pá', zh: '爬' }, { py: '—', zh: '', gap: true }, { py: 'pà', zh: '怕' }] },
       { base: 'ma', tones: [{ py: 'mā', zh: '妈' }, { py: 'má', zh: '麻' }, { py: 'mǎ', zh: '马' }, { py: 'mà', zh: '骂' }] },
-      { base: 'fa', tones: [{ py: 'fā', zh: '发' }, { py: 'fá', zh: '罚' }, { py: 'fǎ', zh: '法' }, { py: '—', zh: '', gap: true }] },
+      { base: 'fa', tones: [{ py: 'fā', zh: '发' }, { py: 'fá', zh: '罚' }, { py: 'fǎ', zh: '法' }, { py: 'fà', zh: '珐' }] },
       { base: 'da', tones: [{ py: 'dā', zh: '搭' }, { py: 'dá', zh: '达' }, { py: 'dǎ', zh: '打' }, { py: 'dà', zh: '大' }] },
       { base: 'ta (aspirated)', tones: [{ py: 'tā', zh: '他' }, { py: '—', zh: '', gap: true }, { py: 'tǎ', zh: '塔' }, { py: 'tà', zh: '踏' }] },
       { base: 'ge', tones: [{ py: 'gē', zh: '哥' }, { py: 'gé', zh: '格' }, { py: 'gě', zh: '葛' }, { py: 'gè', zh: '个' }] },
@@ -101,7 +101,7 @@ export const EAR_TRAINER_MODES: { single_tones: EarTrainerItem[]; pinyin_traps: 
     { zh: '骂', py: 'mà', answer: '4', label: 'Tone 4 (Sharp Fall)', meaning: 'scold' },
     { zh: '书', py: 'shū', answer: '1', label: 'Tone 1 (High Flat)', meaning: 'book' },
     { zh: '熟', py: 'shú', answer: '2', label: 'Tone 2 (Rising)', meaning: 'familiar / cooked' },
-    { zh: '数', py: 'shǔ', answer: '3', label: 'Tone 3 (Low Flat)', meaning: 'count' },
+    { zh: '鼠', py: 'shǔ', answer: '3', label: 'Tone 3 (Low Flat)', meaning: 'mouse' },
     { zh: '树', py: 'shù', answer: '4', label: 'Tone 4 (Sharp Fall)', meaning: 'tree' },
     { zh: '汤', py: 'tāng', answer: '1', label: 'Tone 1 (High Flat)', meaning: 'soup' },
     { zh: '糖', py: 'táng', answer: '2', label: 'Tone 2 (Rising)', meaning: 'sugar' },
@@ -146,7 +146,7 @@ export const CHARACTER_RADICALS: CharacterRadical[] = [
   { char: '目', name: 'Eye Radical', meaning: 'seeing, looking, attention', examples: ['看 kàn (look)', '眼 yǎn (eye)', '睡 shuì (sleep)'] },
   { char: '门', name: 'Door / Gate', meaning: 'door, asking, room', examples: ['问 wèn (ask)', '间 jiān (room/space)', '开 kāi (open)'] },
   { char: '车', name: 'Vehicle Radical', meaning: 'cars, transport, wheels', examples: ['软 ruǎn (software)', '轻 qīng (light)', '较 jiào (compare)'] },
-  { char: '贝', name: 'Shell / Wealth', meaning: 'money, trade, value', examples: ['买 mǎi (buy)', '费 fèi (fee)', '资 zī (capital)'] },
+  { char: '贝', name: 'Shell / Wealth', meaning: 'money, trade, value', examples: ['贵 guì (expensive)', '费 fèi (fee)', '资 zī (capital)'] },
 ];
 
 export const CHARACTER_ANATOMY: CharacterAnatomy[] = [

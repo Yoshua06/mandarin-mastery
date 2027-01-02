@@ -39,6 +39,12 @@
 		if (workspace.authUser) {
 			return workspace.authUser.email || 'Signed in';
 		}
+		if (workspace.hasKnownAccount && workspace.pendingOpsCount > 0) {
+			const n = workspace.pendingOpsCount;
+			return workspace.isOnline
+				? `Sign in to back up ${n} change${n === 1 ? '' : 's'}`
+				: `Offline · ${n} change${n === 1 ? '' : 's'} will sync later`;
+		}
 		return 'Saved on this device · Sign in to sync';
 	});
 
@@ -99,7 +105,19 @@
 			onclick={() => ui.openModal({ kind: 'cloud' })}
 		>
 			<span class="sync-dot {syncDotClass}"></span>
-			<span>{workspace.authUser ? 'Synced' : 'Sync'}</span>
+			<span>
+				{#if !workspace.authUser}
+					Sync
+				{:else if workspace.syncStatus === 'synced'}
+					Synced
+				{:else if workspace.syncStatus === 'offline'}
+					Offline
+				{:else if workspace.syncStatus === 'error'}
+					Retry
+				{:else}
+					Saving…
+				{/if}
+			</span>
 		</button>
 	</div>
 </header>
@@ -186,7 +204,9 @@
 			>
 				<Icon name="languages" size={17} />
 				<span class="nav-label">Practice</span>
-				<span class="nav-pill" id="nav-vocab-count">{workspace.state.vocab.length}</span>
+				{#if workspace.hydrated && workspace.reviewCount > 0}
+					<span class="nav-pill" id="nav-review-count">{workspace.reviewCount} to review</span>
+				{/if}
 			</a>
 
 			<a

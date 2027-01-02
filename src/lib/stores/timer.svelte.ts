@@ -31,6 +31,19 @@ function playGentleChime(): void {
 	}
 }
 
+const STORAGE_KEY = 'hanzipath_timer';
+const MAX_RESTORE_AGE_MS = 12 * 60 * 60 * 1000;
+
+interface SavedTimer {
+	savedAt: number;
+	segmentIndex: number;
+	totalSeconds: number;
+	remainingSeconds: number;
+	elapsedMs: number;
+	/** Wall-clock end of the running block, or null while paused. */
+	endTimeMs: number | null;
+}
+
 export class FocusTimerStore {
 	segmentIndex = $state(-1);
 	totalSeconds = $state(30 * 60);
@@ -80,6 +93,60 @@ export class FocusTimerStore {
 		this.remainingSeconds = mins * 60;
 		this.accumulatedElapsedMs = 0;
 		this.elapsedSecondsThisRun = 0;
+		this.persist();
+	}
+
+	/** Resumes a block that was running or paused when the page was closed or reloaded. */
+	restoreOrReset(activePhase: Phase, dailyGoalMin: number): void {
+		let saved: SavedTimer | null = null;
+		try {
+			saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as SavedTimer | null;
+		} catch {
+			// corrupt or blocked storage: start fresh
+		}
+		const now = Date.now();
+		if (!saved || now - saved.savedAt > MAX_RESTORE_AGE_MS) {
+			this.resetToSegment(-1, activePhase, dailyGoalMin);
+			return;
+		}
+
+		this.segmentIndex = saved.segmentIndex;
+		this.totalSeconds = saved.totalSeconds;
+		this.accumulatedElapsedMs = saved.elapsedMs;
+		this.remainingSeconds = saved.remainingSeconds;
+		if (saved.endTimeMs) {
+			this.accumulatedElapsedMs += Math.max(0, Math.min(now, saved.endTimeMs) - saved.savedAt);
+			this.remainingSeconds = Math.max(0, Math.ceil((saved.endTimeMs - now) / 1000));
+		}
+		this.elapsedSecondsThisRun = Math.floor(this.accumulatedElapsedMs / 1000);
+		if (saved.endTimeMs && this.remainingSeconds > 0) this.toggle();
+		else this.persist();
+	}
+
+	private persist(): void {
+		if (typeof localStorage === 'undefined') return;
+		try {
+			if (!this.running && this.elapsedSecondsThisRun === 0) {
+				localStorage.removeItem(STORAGE_KEY);
+				return;
+			}
+			const now = Date.now();
+			const runMs =
+				this.runStartMs && this.endTimeMs
+					? Math.max(0, Math.min(now, this.endTimeMs) - this.runStartMs)
+					: 0;
+			const saved: SavedTimer = {
+				savedAt: now,
+				segmentIndex: this.segmentIndex,
+				totalSeconds: this.totalSeconds,
+				remainingSeconds: this.remainingSeconds,
+				elapsedMs: this.accumulatedElapsedMs + runMs,
+				endTimeMs: this.endTimeMs
+			};
+			localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+		} catch {
+			// private browsing quota: the timer still works for this page view
+		}
 	}
 
 	private stopInterval(): void {
@@ -106,6 +173,7 @@ export class FocusTimerStore {
 			this.accumulatedElapsedMs = totalElapsedMs;
 			this.remainingSeconds = 0;
 			this.stopInterval();
+			this.persist();
 			playGentleChime();
 			this.ui.showToast('Study block complete! Great work — log your minutes.', 'success');
 		}
@@ -132,6 +200,7 @@ export class FocusTimerStore {
 			this.endTimeMs = now + this.remainingSeconds * 1000;
 			this.intervalId = setInterval(this.tick, 500);
 		}
+		this.persist();
 	}
 
 	getSuggestedLogMinutes(): number {
@@ -147,6 +216,7 @@ export class FocusTimerStore {
 		if (this.running) {
 			this.runStartMs = Date.now();
 		}
+		this.persist();
 	}
 
 	destroy(): void {

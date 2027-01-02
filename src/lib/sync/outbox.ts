@@ -1,6 +1,7 @@
 import { CURRICULUM_VERSION, PHASES } from '#lib/data/seed-data';
 import type {
 	SyncMutationOp,
+	VocabItem,
 	WorkspaceSnapshotResponse,
 	WorkspaceState
 } from '#lib/types/domain';
@@ -66,6 +67,22 @@ export function coalesceMutationOps(
 	return Array.from(merged.values());
 }
 
+/**
+ * Keeps locally known scheduling fields when a server row lacks them (database not migrated yet)
+ * but still describes the same review.
+ */
+function keepSchedule(current: VocabItem[], incoming: VocabItem[]): VocabItem[] {
+	if (incoming.every((v) => v.intervalDays != null)) return incoming;
+	const known = new Map(current.map((v) => [v.id, v]));
+	return incoming.map((v) => {
+		const prev = known.get(v.id);
+		if (v.intervalDays != null || prev?.intervalDays == null) return v;
+		if (!v.nextReview || !prev.nextReview) return v;
+		if (Date.parse(v.nextReview) !== Date.parse(prev.nextReview)) return v;
+		return { ...v, intervalDays: prev.intervalDays, ease: prev.ease };
+	});
+}
+
 function upsertById<T extends { id: string }>(
 	list: T[],
 	incoming: T[],
@@ -118,7 +135,7 @@ export function applyWorkspaceSnapshot(
 			phases,
 			lessons: sortLessonsByCurriculum((snapshot.lessons || []).map(rowToLesson), phases),
 			materials: (snapshot.materials || []).map(rowToMaterial),
-			vocab: (snapshot.vocab || []).map(rowToVocab),
+			vocab: keepSchedule(current.vocab, (snapshot.vocab || []).map(rowToVocab)),
 			studyLogs: (snapshot.study_logs || []).map(rowToStudyLog),
 			createdAt: ws?.created_at || current.createdAt,
 			updatedAt: ws?.updated_at || snapshot.server_time
@@ -143,7 +160,11 @@ export function applyWorkspaceSnapshot(
 			nextPhases
 		),
 		materials: upsertById(current.materials, (snapshot.materials || []).map(rowToMaterial), true),
-		vocab: upsertById(current.vocab, (snapshot.vocab || []).map(rowToVocab), true),
+		vocab: upsertById(
+			current.vocab,
+			keepSchedule(current.vocab, (snapshot.vocab || []).map(rowToVocab)),
+			true
+		),
 		studyLogs: upsertById(current.studyLogs, (snapshot.study_logs || []).map(rowToStudyLog), true),
 		updatedAt: snapshot.server_time
 	};
@@ -256,7 +277,7 @@ export function applyRealtimeRowChange(
 			if (id) next.vocab = current.vocab.filter((v) => v.id !== id);
 		} else if (change.newRow) {
 			const mapped = rowToVocab(change.newRow);
-			next.vocab = upsertById(current.vocab, [mapped], true);
+			next.vocab = upsertById(current.vocab, keepSchedule(current.vocab, [mapped]), true);
 		}
 		return next;
 	}

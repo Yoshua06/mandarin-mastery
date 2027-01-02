@@ -4,6 +4,7 @@
 	import { findNextLesson } from '#lib/utils/guidance';
 	import { sortLessonsByCurriculum, tagBadgeClass } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+	import PageMeta from '#lib/components/PageMeta.svelte';
 	import Term from '#lib/components/Term.svelte';
 
 	const workspace = getWorkspace();
@@ -107,9 +108,10 @@
 	}
 </script>
 
-<svelte:head>
-	<title>Lessons &amp; Roadmap · HanziPath</title>
-</svelte:head>
+<PageMeta
+	title="Mandarin Lessons &amp; HSK Roadmap · HanziPath"
+	description="A structured Mandarin roadmap from complete beginner to advanced HSK levels, with step-by-step 30-minute lessons, checklists and audio."
+/>
 
 <div class="page-header">
 	<div class="page-header-copy">
@@ -296,6 +298,7 @@
 				role="button"
 				onclick={() => ui.openLessonDrawer(l.id)}
 				onkeydown={(e) => {
+					if (e.target !== e.currentTarget) return;
 					if (e.key === 'Enter' || e.key === ' ') {
 						e.preventDefault();
 						ui.openLessonDrawer(l.id);

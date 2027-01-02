@@ -86,21 +86,21 @@
 	<div class="form-row-2">
 		<div class="field">
 			<label for="voc-hanzi">Simplified Hanzi</label>
-			<input type="text" class="input" id="voc-hanzi" lang="zh-CN" bind:value={hanzi} required />
+			<input type="text" class="input" id="voc-hanzi" lang="zh-CN" maxlength={120} bind:value={hanzi} required />
 		</div>
 		<div class="field">
 			<label for="voc-pinyin">Pinyin</label>
-			<input type="text" class="input" id="voc-pinyin" bind:value={pinyin} required />
+			<input type="text" class="input" id="voc-pinyin" maxlength={200} bind:value={pinyin} required />
 		</div>
 	</div>
 	<div class="form-row-2">
 		<div class="field">
 			<label for="voc-meaning">English Meaning</label>
-			<input type="text" class="input" id="voc-meaning" bind:value={meaning} required />
+			<input type="text" class="input" id="voc-meaning" maxlength={400} bind:value={meaning} required />
 		</div>
 		<div class="field">
 			<label for="voc-tones">Tone Pattern</label>
-			<input type="text" class="input" id="voc-tones" bind:value={tones} placeholder="e.g., 1+4" />
+			<input type="text" class="input" id="voc-tones" maxlength={40} bind:value={tones} placeholder="e.g., 1+4" />
 		</div>
 	</div>
 	<div class="form-row-2">
@@ -124,11 +124,11 @@
 	</div>
 	<div class="field">
 		<label for="voc-ex">Example Sentence (Hanzi)</label>
-		<input type="text" class="input" id="voc-ex" lang="zh-CN" bind:value={example} />
+		<input type="text" class="input" id="voc-ex" lang="zh-CN" maxlength={600} bind:value={example} />
 	</div>
 	<div class="field">
 		<label for="voc-ex-en">Example Translation (English)</label>
-		<input type="text" class="input" id="voc-ex-en" bind:value={exampleEn} />
+		<input type="text" class="input" id="voc-ex-en" maxlength={600} bind:value={exampleEn} />
 	</div>
 	<div class="modal-footer">
 		<button type="button" class="btn" onclick={() => ui.closeModal()}>Cancel</button>

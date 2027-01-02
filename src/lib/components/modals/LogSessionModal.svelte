@@ -1,8 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { getFocusTimer, getUi, getWorkspace } from '#lib/stores/context.svelte';
-	import { todayIso } from '#lib/utils/state-utils';
-	import { isValidCalendarDate } from '#lib/utils/validation';
+	import { isValidCalendarDate, todayIso } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
 
 	const workspace = getWorkspace();
@@ -82,6 +81,7 @@
 			type="text"
 			class="input"
 			id="log-note"
+			maxlength={500}
 			bind:value={note}
 			placeholder="e.g., Pinyin Chart + Ear Trainer + 第一杯咖啡"
 		/>

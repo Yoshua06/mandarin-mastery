@@ -22,7 +22,7 @@ export interface PlanBlockLink {
 // Ordered: more specific keywords first so e.g. "Ear Quiz" doesn't match the generic "Lesson" rule.
 const PLAN_LINK_RULES: Array<{ test: RegExp; link: PlanBlockLink }> = [
 	{ test: /pinyin (chart|sound)|sound traps/i, link: { href: '/practice?tab=pinyin', label: 'Pinyin Chart' } },
-	{ test: /ear|tone[- ]pair|tone quiz/i, link: { href: '/practice?tab=ear', label: 'Ear Trainer' } },
+	{ test: /\bear\b|tone[- ]pair|tone quiz/i, link: { href: '/practice?tab=ear', label: 'Ear Trainer' } },
 	{ test: /character|radical/i, link: { href: '/practice?tab=characters', label: 'Characters' } },
 	{ test: /flashcard/i, link: { href: '/practice?tab=flashcards', label: 'Flashcards' } },
 	{ test: /typing|shadow|voice|record/i, link: { href: '/practice?tab=typing', label: 'Typing & Voice' } },

@@ -5,6 +5,7 @@
 	import { planBlockLink, splitPlanBlock } from '#lib/utils/guidance';
 	import { stageIdForPhase } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
+	import PageMeta from '#lib/components/PageMeta.svelte';
 
 	const workspace = getWorkspace();
 
@@ -14,7 +15,7 @@
 	let scheduleStageId = $state(stageIdForPhase(workspace.state.profile.activePhaseId || 'phase-0'));
 	let userPickedStage = $state(false);
 	let stage = $derived(WEEKLY_SCHEDULES[scheduleStageId] || WEEKLY_SCHEDULES['stage-a']);
-	let todayName = $derived(DAY_NAMES[new Date().getDay()]);
+	let todayName = $derived(DAY_NAMES[new Date(workspace.clock).getDay()]);
 
 	let stageDays = $derived(
 		stage.days.map((d) => ({
@@ -33,9 +34,10 @@
 	});
 </script>
 
-<svelte:head>
-	<title>Weekly Plan · HanziPath</title>
-</svelte:head>
+<PageMeta
+	title="30-Minute Weekly Chinese Study Plan · HanziPath"
+	description="A simple seven-day Mandarin study plan, matched to your level, in 30 minutes a day."
+/>
 
 <div class="page-header">
 	<div class="page-header-copy">

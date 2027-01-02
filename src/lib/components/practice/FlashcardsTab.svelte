@@ -1,19 +1,46 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import { speakMandarin } from '#lib/utils/speech';
-	import { isVocabDueForPractice, shuffleArray } from '#lib/utils/state-utils';
+	import type { VocabItem } from '#lib/types/domain';
+	import {
+		buildReviewQueue,
+		formatInterval,
+		isNewCard,
+		NEW_CARDS_PER_DAY,
+		nextDueAt,
+		scheduleReview,
+		type SrsRating
+	} from '#lib/utils/srs';
+	import { shuffleArray } from '#lib/utils/state-utils';
 	import Icon from '#lib/components/Icon.svelte';
 
 	const workspace = getWorkspace();
 	const ui = getUi();
 
-	let deckFilter = $state('all');
+	const RATINGS: Array<{ key: string; rating: SrsRating; label: string; cls: string }> = [
+		{ key: '1', rating: 'again', label: 'Again', cls: 'btn-danger' },
+		{ key: '2', rating: 'hard', label: 'Hard', cls: '' },
+		{ key: '3', rating: 'good', label: 'Good', cls: 'btn-jade' },
+		{ key: '4', rating: 'easy', label: 'Easy', cls: '' }
+	];
+	/** How many cards later a forgotten word comes back within the same session. */
+	const REQUEUE_GAP = 4;
+
+	let deckFilter = $state('today');
 	let index = $state(0);
 	let flipped = $state(false);
 	let showFrontPinyin = $state(workspace.state.profile.activePhaseId === 'phase-0');
 	let userToggledFrontPinyin = $state(false);
 	let shuffledOrder = $state<string[] | null>(null);
+
+	// Today's Review is a fixed session queue: cards leave when learned and return when forgotten.
+	let session = $state<string[]>([]);
+	let sessionReady = $state(false);
+	let reviewedCount = $state(0);
+
+	let isToday = $derived(deckFilter === 'today');
+	let categories = $derived([...new Set(workspace.state.vocab.map((v) => v.category))].sort());
 
 	$effect(() => {
 		if (workspace.hydrated && !userToggledFrontPinyin) {
@@ -21,20 +48,32 @@
 		}
 	});
 
-	let needsPracticeCount = $derived.by(() => {
-		const nowIso = new Date().toISOString();
-		return workspace.state.vocab.filter((v) => isVocabDueForPractice(v, nowIso)).length;
+	$effect(() => {
+		if (workspace.hydrated && !sessionReady) untrack(startSession);
 	});
 
+	function startSession() {
+		const { due, fresh } = workspace.reviewQueue;
+		session = [...due, ...fresh].map((v) => v.id);
+		sessionReady = true;
+		flipped = false;
+	}
+
+	function learnMore() {
+		workspace.allowMoreNewCards();
+		reviewedCount = 0;
+		startSession();
+	}
+
+	let vocabById = $derived(new Map(workspace.state.vocab.map((v) => [v.id, v])));
+
 	let deck = $derived.by(() => {
-		const nowIso = new Date().toISOString();
-		const base = workspace.state.vocab.filter((v) => {
-			if (deckFilter === 'all') return true;
-			if (deckFilter === 'needs_practice') {
-				return isVocabDueForPractice(v, nowIso);
-			}
-			return v.category === deckFilter;
-		});
+		if (isToday) {
+			return session.map((id) => vocabById.get(id)).filter((v): v is VocabItem => Boolean(v));
+		}
+		const base = workspace.state.vocab.filter(
+			(v) => deckFilter === 'all' || v.category === deckFilter
+		);
 		if (!shuffledOrder) return base;
 		const orderIndex = new Map(shuffledOrder.map((id, i) => [id, i]));
 		return [...base].sort(
@@ -42,9 +81,37 @@
 		);
 	});
 
-	let safeIndex = $derived(deck.length === 0 ? 0 : ((index % deck.length) + deck.length) % deck.length);
+	let safeIndex = $derived(
+		isToday || deck.length === 0 ? 0 : ((index % deck.length) + deck.length) % deck.length
+	);
 	let card = $derived(deck[safeIndex] || null);
-	let nextMasteredLevel = $derived(card && (card.mastery || 0) >= 2 ? 3 : 2);
+	let previews = $derived(
+		card
+			? RATINGS.map((r) => ({
+					...r,
+					interval: formatInterval(scheduleReview(card, r.rating).intervalDays)
+				}))
+			: []
+	);
+
+	let moreNewAvailable = $derived(
+		buildReviewQueue(
+			workspace.state.vocab,
+			workspace.state.phases,
+			workspace.state.profile.activePhaseId,
+			NEW_CARDS_PER_DAY,
+			workspace.clock
+		).fresh.length
+	);
+	let nextDue = $derived.by(() => {
+		const iso = nextDueAt(workspace.state.vocab, workspace.clock);
+		if (!iso) return '';
+		const minutes = Math.max(1, Math.round((Date.parse(iso) - workspace.clock) / 60_000));
+		if (minutes < 60) return `in ${minutes} min`;
+		if (minutes < 60 * 24) return `in ${Math.round(minutes / 60)} h`;
+		const days = Math.round(minutes / 1440);
+		return days === 1 ? 'tomorrow' : `in ${days} days`;
+	});
 
 	function play(text: string, slow = false) {
 		const ok = speakMandarin(text, { slow });
@@ -67,19 +134,24 @@
 		flipped = false;
 	}
 
-	async function rateCurrentCard(newMastery: number) {
+	async function rateCurrentCard(rating: SrsRating) {
 		const current = card;
 		if (!current) return;
-		await workspace.rateVocabCard(current.id, newMastery);
-		const remains = deck.some((c) => c.id === current.id);
 		flipped = false;
-		if (deck.length === 0) {
-			index = 0;
-		} else if (remains) {
-			index = (safeIndex + 1) % deck.length;
+		if (isToday) {
+			const rest = session.filter((id) => id !== current.id);
+			if (rating === 'again') rest.splice(Math.min(REQUEUE_GAP, rest.length), 0, current.id);
+			else reviewedCount += 1;
+			session = rest;
 		} else {
-			index = safeIndex % deck.length;
+			index = safeIndex + 1;
 		}
+		await workspace.rateVocabCard(current.id, rating);
+	}
+
+	function step(delta: number) {
+		flipped = false;
+		index = safeIndex + delta;
 	}
 
 	onMount(() => {
@@ -90,12 +162,15 @@
 			if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
 			if (e.code === 'Space') {
+				// Let a focused button or link keep its native Space behaviour
+				if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return;
 				e.preventDefault();
 				flipCard();
-			} else if (flipped && ['1', '2', '3'].includes(e.key)) {
+			} else if (flipped) {
+				const match = RATINGS.find((r) => r.key === e.key);
+				if (!match) return;
 				e.preventDefault();
-				const rating = e.key === '3' ? nextMasteredLevel : Number(e.key) - 1;
-				void rateCurrentCard(rating);
+				void rateCurrentCard(match.rating);
 			}
 		};
 		document.addEventListener('keydown', onKeyDown);
@@ -110,16 +185,16 @@
 		value={deckFilter}
 		onchange={(e) => {
 			deckFilter = (e.currentTarget as HTMLSelectElement).value;
+			if (deckFilter === 'today') startSession();
 			index = 0;
 			flipped = false;
 		}}
 	>
-		<option value="all">All Words ({workspace.state.vocab.length})</option>
-		<option value="needs_practice">Needs Practice ({needsPracticeCount})</option>
-		<option value="Everyday">Everyday</option>
-		<option value="Travel">Travel</option>
-		<option value="Work">Work</option>
-		<option value="Business/Tech">Business/Tech</option>
+		<option value="today">Today’s Review ({workspace.reviewCount})</option>
+		<option value="all">Browse: All Words ({workspace.state.vocab.length})</option>
+		{#each categories as cat (cat)}
+			<option value={cat}>Browse: {cat}</option>
+		{/each}
 	</select>
 	<button
 		type="button"
@@ -131,31 +206,57 @@
 	>
 		Front Pinyin: {showFrontPinyin ? 'ON' : 'OFF'}
 	</button>
-	<button
-		type="button"
-		class="btn btn-sm {shuffledOrder ? 'btn-primary' : ''}"
-		onclick={toggleShuffle}
-	>
-		<Icon name="shuffle" size={13} /> {shuffledOrder ? 'Shuffled' : 'Shuffle'}
-	</button>
+	{#if !isToday}
+		<button
+			type="button"
+			class="btn btn-sm {shuffledOrder ? 'btn-primary' : ''}"
+			onclick={toggleShuffle}
+		>
+			<Icon name="shuffle" size={13} /> {shuffledOrder ? 'Shuffled' : 'Shuffle'}
+		</button>
+	{/if}
 </div>
 
-{#if !card}
-	<div class="empty-state">
-		All cards in this deck are mastered! Switch to <strong>All Words</strong> to review everything.
+{#if !card && isToday}
+	<div class="empty-state" role="status">
+		{#if !workspace.hydrated}
+			Loading your cards…
+		{:else}
+			<strong>{reviewedCount > 0 ? 'Done for today!' : 'Nothing due right now.'}</strong><br />
+			{#if reviewedCount > 0}
+				You reviewed {reviewedCount} {reviewedCount === 1 ? 'word' : 'words'}.
+			{/if}
+			{#if nextDue}Next review {nextDue}.{/if}
+			<div class="flashcard-actions">
+				{#if moreNewAvailable > 0}
+					<button type="button" class="btn btn-primary" onclick={learnMore}>
+						Learn {moreNewAvailable} more new {moreNewAvailable === 1 ? 'word' : 'words'}
+					</button>
+				{/if}
+				<a class="btn" href="/stories">Read a story</a>
+			</div>
+		{/if}
 	</div>
+{:else if !card}
+	<div class="empty-state">No words in this deck yet.</div>
 {:else}
 	<div class="flashcard-wrap">
 		<div class="flashcard-meta">
 			<span style="display:inline-flex;align-items:center;gap:8px;">
-				<span>Card {safeIndex + 1} of {deck.length} · {card.category}</span>
+				<span>
+					{#if isToday}
+						{deck.length} left · {isNewCard(card) ? 'New word' : 'Review'}
+					{:else}
+						Card {safeIndex + 1} of {deck.length} · {card.category}
+					{/if}
+				</span>
 				<span class="mastery-dots" title="Mastery level {card.mastery || 0}/3">
 					<span class="mastery-dot {(card.mastery || 0) >= 1 ? 'filled' : ''}"></span>
 					<span class="mastery-dot {(card.mastery || 0) >= 2 ? 'filled' : ''}"></span>
 					<span class="mastery-dot {(card.mastery || 0) >= 3 ? 'filled' : ''}"></span>
 				</span>
 			</span>
-			<span>Shortcuts: Space = flip · 1 / 2 / 3 = rate</span>
+			<span class="keyboard-hint">Space = flip · 1–4 = rate</span>
 		</div>
 
 		<div
@@ -166,7 +267,7 @@
 			aria-label="Flip flashcard"
 			onclick={flipCard}
 			onkeydown={(e) => {
-				if (e.key === 'Enter') flipCard();
+				if (e.key === 'Enter' && e.target === e.currentTarget) flipCard();
 			}}
 		>
 			<div class="flashcard-hanzi" lang="zh-CN">{card.hanzi}</div>
@@ -249,32 +350,28 @@
 		</div>
 
 		<div class="flashcard-actions">
-			<button
-				type="button"
-				class="btn btn-sm btn-ghost"
-				aria-label="Previous card"
-				onclick={() => {
-					flipped = false;
-					index = (safeIndex - 1 + deck.length) % Math.max(1, deck.length);
-				}}
-			>
-				<Icon name="arrowLeft" size={14} />
-			</button>
-
-			{#if flipped}
-				<button type="button" class="btn btn-danger" onclick={() => void rateCurrentCard(0)}>
-					1 · Again
-				</button>
-				<button type="button" class="btn" onclick={() => void rateCurrentCard(1)}>
-					2 · Learning (+1d)
-				</button>
+			{#if !isToday}
 				<button
 					type="button"
-					class="btn btn-jade"
-					onclick={() => void rateCurrentCard(nextMasteredLevel)}
+					class="btn btn-sm btn-ghost"
+					aria-label="Previous card"
+					onclick={() => step(-1)}
 				>
-					{nextMasteredLevel === 3 ? '3 · Easy (+10d)' : '3 · Mastered (+4d)'}
+					<Icon name="arrowLeft" size={14} />
 				</button>
+			{/if}
+
+			{#if flipped}
+				{#each previews as p (p.rating)}
+					<button
+						type="button"
+						class="btn rating-btn {p.cls}"
+						onclick={() => void rateCurrentCard(p.rating)}
+					>
+						<span>{p.label}</span>
+						<small>{p.interval}</small>
+					</button>
+				{/each}
 			{:else}
 				<button
 					type="button"
@@ -284,26 +381,25 @@
 						if (card) play(card.hanzi);
 					}}
 				>
-					Reveal Answer (Space)
+					Show answer
 				</button>
 			{/if}
 
-			<button
-				type="button"
-				class="btn btn-sm btn-ghost"
-				aria-label="Next card"
-				onclick={() => {
-					flipped = false;
-					index = (safeIndex + 1) % Math.max(1, deck.length);
-				}}
-			>
-				<Icon name="arrowRight" size={14} />
-			</button>
+			{#if !isToday}
+				<button
+					type="button"
+					class="btn btn-sm btn-ghost"
+					aria-label="Next card"
+					onclick={() => step(1)}
+				>
+					<Icon name="arrowRight" size={14} />
+				</button>
+			{/if}
 		</div>
 
 		<p class="card-desc" style="text-align:center;margin-top:10px;font-size:12px;">
-			Cards you rate <strong>Again</strong> return soon; cards rated <strong>Mastered</strong> return
-			after 4–10 days so you remember them long-term.
+			Rate honestly: words you know come back after longer and longer gaps, words you forget return
+			in a few minutes.
 		</p>
 	</div>
 {/if}

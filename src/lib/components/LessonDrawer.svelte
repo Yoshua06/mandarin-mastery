@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import { GRADED_STORIES } from '#lib/data/learning-content';
 	import { getUi, getWorkspace } from '#lib/stores/context.svelte';
 	import type { LessonStatus } from '#lib/types/domain';
 	import { countMarkdownCheckboxes, renderMarkdown } from '#lib/utils/markdown';
+	import { onBackdropPress, trapFocus } from '#lib/utils/focus-trap';
 	import { speakMandarin } from '#lib/utils/speech';
 	import { sortLessonsByCurriculum, tagBadgeClass } from '#lib/utils/state-utils';
 	import Icon, { type IconName } from './Icon.svelte';
@@ -129,6 +130,28 @@
 			previouslyFocusedEl?.focus?.();
 			previouslyFocusedEl = null;
 		}
+	});
+
+	// Show notes edited on another device, unless this device is mid-edit
+	$effect(() => {
+		const remote = lesson?.userNotes ?? '';
+		untrack(() => {
+			const typing = document.activeElement?.id === 'drawer-notes-input';
+			if (lesson?.id === loadedLessonId && !notesDirty && !typing) draftNotes = remote;
+		});
+	});
+
+	onMount(() => {
+		// Runs in the capture phase, before the layout uploads pending changes
+		const onHide = () => {
+			if (document.visibilityState === 'hidden') flushNotes();
+		};
+		document.addEventListener('visibilitychange', onHide, true);
+		window.addEventListener('pagehide', flushNotes, true);
+		return () => {
+			document.removeEventListener('visibilitychange', onHide, true);
+			window.removeEventListener('pagehide', flushNotes, true);
+		};
 	});
 
 	onDestroy(() => {
@@ -269,16 +292,15 @@
 		class="drawer-overlay"
 		id="drawer-overlay"
 		role="presentation"
-		onclick={(e) => {
-			if (e.target === e.currentTarget) closeDrawer();
-		}}
+		{@attach onBackdropPress(closeDrawer)}
 	>
 		<div
 			class="drawer-panel"
 			id="drawer-panel"
 			role="dialog"
 			aria-modal="true"
-			aria-label="Lesson workspace"
+			aria-labelledby="drawer-title"
+			{@attach trapFocus}
 			tabindex="-1"
 			bind:this={drawerPanelEl}
 		>
@@ -293,7 +315,7 @@
 							<span class="badge {tagBadgeClass(tag)}">{tag}</span>
 						{/each}
 					</div>
-					<h2 style="margin:8px 0 4px;font-size:19px;line-height:1.3;">{lesson.title}</h2>
+					<h2 id="drawer-title" style="margin:8px 0 4px;font-size:19px;line-height:1.3;">{lesson.title}</h2>
 					<p class="card-desc">{lesson.summary || ''}</p>
 				</div>
 				<button

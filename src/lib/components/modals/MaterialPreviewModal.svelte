@@ -81,7 +81,7 @@
 				}
 
 				if ((!record || !record.blob) && m.storagePath && workspace.authUser) {
-					const sb = workspace.getSupabaseClient();
+					const sb = await workspace.getSupabaseClient();
 					if (sb) {
 						const blob = await downloadFileFromSupabaseStorage(sb, m.storagePath);
 						if (cancelled) return;
